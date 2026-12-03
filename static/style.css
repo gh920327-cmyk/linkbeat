@@ -2200,12 +2200,9 @@ html[data-tone="light"] .ev-deco span { opacity: .18; }
 .mob-box p { margin: 0; line-height: 1.5; }
 .ov-note { margin: 8px 0 0; font-size: 13px; color: var(--cyan); }
 body.touch .key-section { display: none; }                      /* 휴대폰은 키보드 키 설정이 필요 없음 */
-/* 휴대폰 가로 화면: 노트 칸을 화면 높이 끝까지 쓰고 넓게, 오른쪽 정보는 작게 */
+/* 휴대폰 가로 화면: 노트 치는 칸만 가운데에 크게 (옆 영상·곡 정보는 숨김 — 소리는 화면 밖 플레이어에서 그대로 나옴) */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-  #screen-game .stage { padding: 4px 8px; gap: 10px; }
-  #screen-game .field-col { width: min(58vw, 560px); }
-  #screen-game .info-col { min-width: 0; gap: 6px; }
-  #screen-game .stage-panel, #screen-game .hint { display: none; }
-  #screen-game .game-info { padding: 6px 10px; }
-  #screen-game .g-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #screen-game .stage { padding: 4px 8px; justify-content: center; }
+  #screen-game .field-col { width: min(68vw, 600px); }
+  #screen-game .info-col { display: none; }
 }
