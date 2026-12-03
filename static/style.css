@@ -2202,7 +2202,8 @@ html[data-tone="light"] .ev-deco span { opacity: .18; }
 body.touch .key-section { display: none; }                      /* 휴대폰은 키보드 키 설정이 필요 없음 */
 /* 휴대폰 가로 화면: 노트 치는 칸만 가운데에 크게 (옆 영상·곡 정보는 숨김 — 소리는 화면 밖 플레이어에서 그대로 나옴) */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
-  #screen-game .stage { padding: 4px 8px; justify-content: center; }
-  #screen-game .field-col { width: min(68vw, 600px); }
+  #screen-game .stage { flex-direction: row; align-items: stretch; justify-content: center; padding: 4px 52px; gap: 0; }   /* 폭 820 이하 휴대폰도 (좁은 화면용 위아래 배치 대신) */
+  #screen-game .field-col { width: auto; flex: 1 1 auto; order: 0; }   /* 양옆 끝까지 꽉 차게 — 오른쪽 여백은 일시정지 버튼 자리 */
   #screen-game .info-col { display: none; }
+  #screen-game .touch-pause { right: 6px; top: 8px; width: 40px; height: 40px; }
 }
