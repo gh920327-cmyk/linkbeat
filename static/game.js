@@ -38,7 +38,7 @@ function fitCanvas(cv, nl = 4, opts = {}) {
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const scale = opts.scale || 1;                       // 꾸미기: 레인 폭
-  const maxLane = (touchShort() ? (nl === 6 ? 100 : 140) : (nl === 6 ? 82 : 100)) * scale;   // 휴대폰 가로: 엄지로 누르기 좋게 칸을 넓게
+  const maxLane = touchShort() ? 9999 : (nl === 6 ? 82 : 100) * scale;   // 휴대폰 가로: 칸을 화면 폭 끝까지 넓게
   const laneW = Math.max(26, Math.min(maxLane, Math.floor((w - (w < 500 ? 8 : 24)) / nl)));
   const fieldW = laneW * nl;
   let x0 = Math.floor((w - fieldW) / 2);               // 꾸미기: 기어 위치
