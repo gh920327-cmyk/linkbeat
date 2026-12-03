@@ -14,8 +14,9 @@ const NOTICE_GO = {
   req: () => { const b = $('#btnReq'); if (b) b.click(); },
   ach: () => { const b = $('#btnAch'); if (b) b.click(); },
   shop: () => openShop('note_saturn'),
+  settings: () => openSettings(),
 };
-const NOTICE_NEED = { event: 'openEvent', skill: 'openSkill', season: 'openSeason', beat: 'openSkin', note: 'openSkin', shop: 'openShop', ach: 'renderAchDlg' };
+const NOTICE_NEED = { event: 'openEvent', skill: 'openSkill', season: 'openSeason', beat: 'openSkin', note: 'openSkin', shop: 'openShop', ach: 'renderAchDlg', settings: 'openSettings' };
 function noticeSkinTo(sel) {
   openSkin();
   setTimeout(() => {

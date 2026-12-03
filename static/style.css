@@ -2193,3 +2193,16 @@ html[data-tone="light"] .ev-deco span { opacity: .18; }
 .sp-frame.frame_star { border-image: linear-gradient(135deg, #8a7dff, #ffffff, #7fd6ff, #b49bff, #8a7dff) 1; box-shadow: 0 0 16px #8a7dff; }
 .sw-frame_glass { border-color: rgba(255, 255, 255, .7); box-shadow: 0 0 8px rgba(191, 246, 255, .6), inset 0 0 6px rgba(255, 255, 255, .5); }
 .sp-frame.frame_glass { border-color: rgba(255, 255, 255, .7); box-shadow: 0 0 14px rgba(191, 246, 255, .6), inset 0 0 10px rgba(255, 255, 255, .45); }
+
+/* ============================================================ 📱 휴대폰 (터치 화면에서만 — 컴퓨터는 그대로) */
+.rank-list li.muted, .lg-list li.muted { display: block; }      /* 기록이 없을 때 안내가 좁은 첫 칸에 끼어 한 글자씩 줄바꿈되던 것 */
+.mob-box { display: flex; flex-direction: column; gap: 8px; }
+.mob-box p { margin: 0; line-height: 1.5; }
+.ov-note { margin: 8px 0 0; font-size: 13px; color: var(--cyan); }
+body.touch .key-section { display: none; }                      /* 휴대폰은 키보드 키 설정이 필요 없음 */
+/* 휴대폰 가로 화면: 노트 치는 칸만 가운데에 크게 (옆 영상·곡 정보는 숨김 — 소리는 화면 밖 플레이어에서 그대로 나옴) */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  #screen-game .stage { padding: 4px 8px; justify-content: center; }
+  #screen-game .field-col { width: min(68vw, 600px); }
+  #screen-game .info-col { display: none; }
+}

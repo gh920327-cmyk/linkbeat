@@ -137,6 +137,7 @@ function saveSettings() {
 }
 function keysFor(nl) { return nl === 6 ? settings.keys6 : settings.keys; }
 const isTouch = window.matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1 && !window.matchMedia('(pointer: fine)').matches;
+const touchShort = () => isTouch && innerHeight < 520;   // 휴대폰 가로 화면: 아래 터치 칸·판정선을 낮게 (노트 칸을 길게)
 
 /* ------------------------------------------------------------ 난이도 별점
    chartgen.py 의 star_rating() 과 똑같은 계산식이에요. 바꿀 땐 둘 다 바꾸세요. */
@@ -752,6 +753,7 @@ function showScreen(name) {
   currentScreen = name;
   document.body.dataset.screen = name;     // 화면별 CSS (일시정지 창은 게임 화면에서만)
   if (typeof onScreenChange === 'function') { try { onScreenChange(name); } catch { /* 무시 */ } }
+  if (name !== 'game' && typeof mobPlayEnd === 'function') mobPlayEnd();   // 휴대폰: 플레이가 끝나면 화면 꺼짐 방지 풀기
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + name));
   const slot = { game: '#slotGame', editor: '#slotEditor' }[name];
   const slotEl = slot ? $(slot) : null;
