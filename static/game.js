@@ -25,7 +25,7 @@ function plainFont(ctx) { if ('fontStretch' in ctx) ctx.fontStretch = 'normal'; 
 
 /* 캔버스 크기를 부모에 맞추고 레인 배치를 계산 */
 function fitCanvas(cv, nl = 4, opts = {}) {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = isTouch ? Math.min(2, window.devicePixelRatio || 1) : (window.devicePixelRatio || 1);   // 휴대폰은 2배까지만 (그리는 양을 줄여 끊김 방지)
   const r = cv.parentElement.getBoundingClientRect();
   const w = Math.max(200, Math.floor(r.width));
   const h = Math.max(260, Math.floor(r.height));
@@ -639,7 +639,7 @@ function drawJudgeLine(L, judgeY, pressed, fx = null, now = performance.now()) {
   ctx.font = `700 ${laneW < 60 ? 12 : 15}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const bh = isTouch ? 64 : 40;
+  const bh = isTouch ? (touchShort() ? 46 : 64) : 40;
   if (style === 'ring') {       // 원형 받침: 키 이름은 받침 안에 (아래 칸 없이)
     if (!isTouch) {
       ctx.font = `700 ${laneW < 60 ? 10 : 12}px "JetBrains Mono", monospace`;
@@ -1351,7 +1351,7 @@ function drawErrorBar(L, judgeY, hist, now) {
   const w = Math.min(fieldW * 0.62, 260);
   const cx = x0 + fieldW / 2;
   // 키 칸 아래에 자리가 있으면 거기, 없으면 판정선 바로 위에 (가리지 않게 얇게)
-  const below = lineStyleOf() === 'ring' ? judgeY + receptorR(L) + 16 : judgeY + (isTouch ? 86 : 64);
+  const below = lineStyleOf() === 'ring' ? judgeY + receptorR(L) + 16 : judgeY + (isTouch ? (touchShort() ? 68 : 86) : 64);
   const y = below + 8 <= h - 2 ? below : judgeY - (lineStyleOf() === 'ring' ? receptorR(L) + 14 : 22);
   const sc = (w / 2) / JUDGE.good;
   ctx.save();
@@ -1694,7 +1694,7 @@ function drawJudgePopup(L, popup, now, judgeY = judgeLineY(L.h)) {
   ctx.restore();
 }
 function judgeLineY(h) {
-  const want = isTouch ? 90 : settings.skin.judgeY;
+  const want = isTouch ? (touchShort() ? 70 : 90) : settings.skin.judgeY;
   return h - clamp(want, 70, Math.max(80, h * 0.45));
 }
 
@@ -1956,6 +1956,7 @@ class Game {
   showTap() {
     overlay('준비', this.tapText, [['탭해서 시작', () => {
       hideOverlay();
+      if (typeof mobPlayStart === 'function') mobPlayStart();   // 휴대폰: 전체 화면·화면 꺼짐 방지 (탭한 순간에만 허락됨)
       try {
         yt.player.playVideo();
         // 폰: 탭으로 소리 권한만 얻고 바로 멈춤 (게임 시작이 이미 예약돼 있으면 begin()에서 이 타이머를 취소)
@@ -1965,6 +1966,8 @@ class Game {
       this.tapResolve = null;
       if (r) r();
     }, 'primary']]);
+    const note = typeof mobTapNote === 'function' ? mobTapNote() : '';   // 휴대폰 가로 화면: 세로로 돌리라는 안내
+    if (note) $('#ovText').insertAdjacentHTML('afterend', `<p id="ovNote" class="ov-note">${esc(note)}</p>`);
   }
   /* 멀티: 시작 전에 나가기 → 서버에 '참가 못 함'을 알려서 다른 사람이 기다리지 않게 */
   leaveBeforeStart() {
@@ -2877,6 +2880,8 @@ class Game {
 
 /* ---------------- 오버레이 */
 function overlay(title, text, buttons) {
+  const note = $('#ovNote');
+  if (note) note.remove();
   $('#ovTitle').textContent = title;
   $('#ovText').textContent = text;
   const box = $('#ovButtons');
