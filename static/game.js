@@ -23,15 +23,52 @@ function numFont(ctx, weight, px, italic = true, stretch = 'condensed') {
 }
 function plainFont(ctx) { if ('fontStretch' in ctx) ctx.fontStretch = 'normal'; }
 
+/* 노트 칸 캔버스의 배율: 휴대폰은 2배까지만 (그리는 양을 줄여 끊김 방지) · '가볍게' 설정이면 1배 */
+function fieldDpr() {
+  const d = window.devicePixelRatio || 1;
+  if (perfOpt.lite) return Math.min(1, d);
+  return isTouch ? Math.min(2, d) : d;
+}
+/* 프레임 표시 (설정에서 켬): 플레이 화면 구석에 초당 프레임 수 · 가장 느렸던 순간 · 한 프레임 그리는 데 든 시간
+   숫자는 0.5초에 한 번만 바꿈 (표시 자체가 부담이 되지 않게) */
+const frameMeter = {
+  el: null, last: 0, n: 0, sum: 0, worst: 0, work: 0, shown: 0,
+  reset() { this.last = 0; this.n = 0; this.sum = 0; this.worst = 0; this.work = 0; this.shown = 0; if (this.el) { this.el.remove(); this.el = null; } },   // 새 판: 지난 판 숫자는 지움
+  frame(t0, t1) {
+    if (!perfOpt.fps) { if (this.el) { this.el.remove(); this.el = null; } this.last = 0; return; }
+    if (this.last) {
+      const gap = t0 - this.last;
+      if (gap > 0 && gap < 1000) { this.n++; this.sum += gap; if (gap > this.worst) this.worst = gap; this.work += t1 - t0; }   // 1초 넘게 멈춘 건(창 전환 등) 빼고 셈
+    }
+    this.last = t0;
+    if (!this.shown) this.shown = t0;
+    if (t0 - this.shown < 500 || !this.n) return;
+    if (!this.el) {
+      const host = document.getElementById('screen-game');
+      if (!host) return;
+      this.el = document.createElement('div');
+      this.el.className = 'fps-meter';
+      host.appendChild(this.el);
+    }
+    const fps = 1000 / (this.sum / this.n), low = 1000 / this.worst;
+    this.el.textContent = `${Math.round(fps)} FPS · 최저 ${Math.round(low)} · 그리기 ${(this.work / this.n).toFixed(1)}ms`;
+    this.el.classList.toggle('bad', low < fps * 0.6);    // 한순간이라도 평소의 60% 밑으로 떨어지면 주황색
+    this.n = 0; this.sum = 0; this.worst = 0; this.work = 0; this.shown = t0;
+  },
+};
+
 /* 캔버스 크기를 부모에 맞추고 레인 배치를 계산 */
 function fitCanvas(cv, nl = 4, opts = {}) {
-  const dpr = isTouch ? Math.min(2, window.devicePixelRatio || 1) : (window.devicePixelRatio || 1);   // 휴대폰은 2배까지만 (그리는 양을 줄여 끊김 방지)
+  const dpr = fieldDpr();
   const r = cv.parentElement.getBoundingClientRect();
   const w = Math.max(200, Math.floor(r.width));
   const h = Math.max(260, Math.floor(r.height));
-  if (cv.width !== w * dpr || cv.height !== h * dpr) {
-    cv.width = w * dpr;
-    cv.height = h * dpr;
+  // 크기는 정수로 내려서 비교 (캔버스 크기는 어차피 소수점이 버려짐) — 화면 배율이 125%·150%(또는 브라우저 확대)면 w * dpr 이 소수라서,
+  // 예전엔 '크기가 다르다'고 보고 매 프레임 캔버스를 새로 만들었음
+  const pxW = Math.floor(w * dpr), pxH = Math.floor(h * dpr);
+  if (cv.width !== pxW || cv.height !== pxH) {
+    cv.width = pxW;
+    cv.height = pxH;
     cv.style.width = w + 'px';
     cv.style.height = h + 'px';
   }
@@ -105,11 +142,13 @@ function drawRails(ctx, x0, fieldW, h) {
     if (st === 'neon') {
       ctx.fillStyle = 'rgba(77,225,255,0.12)';
       ctx.fillRect(rx, 0, 8, h);
-      ctx.save();
-      ctx.shadowColor = '#4de1ff'; ctx.shadowBlur = 14;
-      ctx.fillStyle = `rgba(150,240,255,${(0.75 + 0.25 * Math.sin(now / 260)).toFixed(3)})`;
-      ctx.fillRect(rx + 3, 0, 2, h);
+      const na = +(0.75 + 0.25 * Math.sin(now / 260)).toFixed(3);
+      ctx.save();                        // 빛 번짐은 그려 둔 그림으로 (밝기만 바꿔서 복사)
+      ctx.globalAlpha *= na;
+      drawGlow(ctx, glowSprite(`nrail|${h}`, 2 + 48, h + 48, '#4de1ff', 14, (c) => { c.fillStyle = '#000'; c.fillRect(24, 24, 2, h); }), rx + 4, h / 2);
       ctx.restore();
+      ctx.fillStyle = `rgba(150,240,255,${na})`;
+      ctx.fillRect(rx + 3, 0, 2, h);
       continue;
     }
     const c = RAIL_STOPS[st] || RAIL_STOPS.metal;
@@ -170,24 +209,111 @@ function heartPath(ctx, cx, cy, r) {
 }
 /* 한 번 그려 둔 그림을 다시 씀 (빛 번짐·그라데이션을 매 프레임 그리면 GPU에서 무거워서 끊김) */
 const SPRITES = new Map();
-function spriteOf(key, w, h, paint) {
-  const dpr = Math.min(3, window.devicePixelRatio || 1);
+const SPRITE_MAX_PX = 12e6;             // 그려 둔 그림을 다 합친 크기 한도 (약 48MB) — 창 크기를 여러 번 바꿔도 메모리가 쌓이지 않게
+let spritePx = 0;
+function dropSprite(k) {
+  const sp = SPRITES.get(k);
+  if (!sp) return;
+  spritePx -= sp.c.width * sp.c.height;
+  SPRITES.delete(k);
+}
+function spriteOf(key, w, h, paint, dpr = Math.min(3, window.devicePixelRatio || 1)) {
   const k = `${key}|${dpr}`;
   let sp = SPRITES.get(k);
   if (!sp) {
     const c = document.createElement('canvas');
+    c.lang = document.documentElement.lang || '';     // 화면과 같은 언어로 — 글꼴을 못 불러왔을 때 대신 쓰는 글꼴이 화면과 달라지지 않게
     c.width = Math.max(1, Math.ceil(w * dpr)); c.height = Math.max(1, Math.ceil(h * dpr));
     const x = c.getContext('2d');
     x.scale(dpr, dpr);
     paint(x, w, h);
     sp = { c, w, h };
     SPRITES.set(k, sp);
-    if (SPRITES.size > 600) SPRITES.delete(SPRITES.keys().next().value);
+    spritePx += c.width * c.height;
+    while (SPRITES.size > 1 && (SPRITES.size > 600 || spritePx > SPRITE_MAX_PX)) dropSprite(SPRITES.keys().next().value);   // 오래된 것부터 버림
   }
   return sp;
 }
 function drawSprite(ctx, sp, cx, cy, sc = 1) {
   ctx.drawImage(sp.c, cx - sp.w * sc / 2, cy - sp.h * sc / 2, sp.w * sc, sp.h * sc);
+}
+/* 숫자·판정 글꼴(Saira·Orbitron)이 늦게 불러와지면, 그 전에 대신 쓰던 글꼴로 그려 둔 글자 빛 번짐만 버리고 다시 그림
+   (한글 글꼴은 처음 보는 글자가 나올 때마다 조각을 불러와서, 그때마다 전부 버리면 플레이 중에 끊김) */
+if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', (e) => {
+  const fam = [...((e && e.fontfaces) || [])].map((f) => String(f.family).replace(/["']/g, ''));
+  if (!fam.some((f) => f === 'Saira' || f === 'Orbitron')) return;
+  for (const k of [...SPRITES.keys()]) if (/^glow\|(judge|fever)\|/.test(k)) dropSprite(k);
+  for (const s of Object.values(GLOW_SLOTS)) s.key = '';
+});
+/* 빛 번짐만 따로 그려 둔 그림: paint 가 그리는 모양의 '그림자(번짐)'만 담음 — 모양 자체는 그때그때 선명하게 그리고, 번짐은 이걸 복사
+   (shadowBlur 를 매 프레임 쓰면 그릴 때마다 흐림 계산을 해서 무거움) */
+const GLOW_OFF = 4096;
+/* 위 방법(모양은 캔버스 밖에, 그림자만 안에)이 이 브라우저에서 되는지 처음 한 번 확인 — 안 되면 모양째 그린 뒤 모양 자리만 지움 */
+let glowOffOk = null;
+function glowOffWorks() {
+  if (glowOffOk !== null) return glowOffOk;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 16;
+    const x = c.getContext('2d');
+    x.shadowColor = '#fff'; x.shadowBlur = 2; x.shadowOffsetX = GLOW_OFF;
+    x.fillRect(4 - GLOW_OFF, 4, 8, 8);
+    glowOffOk = x.getImageData(8, 8, 1, 1).data[3] > 128;
+  } catch { glowOffOk = true; }
+  return glowOffOk;
+}
+function paintGlow(c, w, h, dpr, color, blur, paint) {
+  c.save();
+  c.shadowColor = color; c.shadowBlur = blur;
+  if (glowOffWorks()) {
+    c.shadowOffsetX = GLOW_OFF * dpr;   // 그림자 위치는 배율을 안 타서 직접 곱함
+    c.translate(-GLOW_OFF, 0);          // 모양은 화면 밖에, 그림자만 안에
+    paint(c, w, h);
+  } else {
+    paint(c, w, h);
+    c.shadowColor = 'rgba(0,0,0,0)'; c.shadowBlur = 0;
+    c.globalCompositeOperation = 'destination-out';
+    paint(c, w, h);
+  }
+  c.restore();
+}
+function glowSprite(key, w, h, color, blur, paint) {
+  const dpr = fieldDpr();
+  const sp = spriteOf(`glow|${key}|${color}|${blur}`, w, h, (c, cw, ch) => paintGlow(c, cw, ch, dpr, color, blur, paint), dpr);
+  sp.dpr = dpr;
+  return sp;
+}
+/* 내용이 자주 바뀌는 빛 번짐(콤보 숫자): 캔버스 한 장을 지우고 다시 칠해서 씀 (숫자가 오를 때마다 새 캔버스를 만들지 않게) */
+const GLOW_SLOTS = {};
+function glowSlot(slot, key, w, h, color, blur, paint) {
+  const dpr = fieldDpr(), full = `${key}|${w}|${h}|${color}|${blur}|${dpr}`;
+  let s = GLOW_SLOTS[slot];
+  if (!s) {
+    const c = document.createElement('canvas');
+    c.lang = document.documentElement.lang || '';
+    s = GLOW_SLOTS[slot] = { c, key: '', w: 0, h: 0, dpr: 1 };
+  }
+  if (s.key !== full) {
+    const pw = Math.max(1, Math.ceil(w * dpr)), ph = Math.max(1, Math.ceil(h * dpr));
+    if (s.c.width !== pw || s.c.height !== ph) { s.c.width = pw; s.c.height = ph; }
+    const x = s.c.getContext('2d');
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, pw, ph);
+    x.save();
+    x.scale(dpr, dpr);
+    paintGlow(x, w, h, dpr, color, blur, paint);
+    x.restore();
+    s.key = full; s.w = w; s.h = h; s.dpr = dpr;
+  }
+  return s;
+}
+/* 빛 번짐 그림 그리기: 화면 픽셀에 딱 맞춰 복사 (번짐은 원래 흐려서 반 픽셀 어긋나도 안 보이고, 딱 맞추면 복사가 가장 빠름) */
+function drawGlow(ctx, sp, cx, cy, sc = 1) {
+  const d = sp.dpr || 1;
+  if (sc !== 1) { ctx.drawImage(sp.c, cx - sp.w * sc / 2, cy - sp.h * sc / 2, sp.w * sc, sp.h * sc); return; }
+  const m = ctx.getTransform();
+  if (m.a !== d || m.d !== d || m.b || m.c) { ctx.drawImage(sp.c, cx - sp.w / 2, cy - sp.h / 2, sp.w, sp.h); return; }   // 돌리거나 키운 상태면 그냥 그림
+  // 위치는 그림 안의 가운데(sp.w/2) 기준으로 잡고, 크기만 캔버스 실제 크기로 (캔버스 크기는 올림이라 sp.w 보다 살짝 클 수 있음)
+  ctx.drawImage(sp.c, (Math.round((cx - sp.w / 2) * d + m.e) - m.e) / d, (Math.round((cy - sp.h / 2) * d + m.f) - m.f) / d, sp.c.width / d, sp.c.height / d);
 }
 /* 호박: 둥근 몸통 세 쪽 + 꼭지 — face면 잭오랜턴 얼굴(이벤트 호박 노트) · 크기·모양마다 한 번만 그려 두고 재사용 */
 function drawPumpkin(ctx, cx, cy, r, opts = {}) {
@@ -420,6 +546,7 @@ function drawRoundNote(L, lane, yHead, yTail, state, st) {
   }
 }
 
+const NOTE_OWN_FILL = new Set(['circle', 'diamond', 'hollow', 'star', 'heart', 'gem', 'snowflake', 'pumpkin', 'neon', 'line']);
 function drawNote(L, lane, yHead, yTail, state, accent = false) {
   if (accent && state !== 'dead') drawAccentGlow(L, lane, yHead);
   if (ROUND_NOTES.has(settings.skin.note)) { drawRoundNote(L, lane, yHead, yTail, state, settings.skin.note); return; }
@@ -441,11 +568,13 @@ function drawNote(L, lane, yHead, yTail, state, accent = false) {
     ctx.fillRect(x, yTail - 3, nw, 6);
     ctx.globalAlpha = 1;
   }
-  const g2 = ctx.createLinearGradient(0, yHead - nh / 2, 0, yHead + nh / 2);
-  g2.addColorStop(0, state === 'dead' ? '#6a7088' : '#ffffff');
-  g2.addColorStop(0.35, col);
-  g2.addColorStop(1, state === 'dead' ? '#30354a' : shade(col));
-  ctx.fillStyle = g2;
+  if (!NOTE_OWN_FILL.has(sk.note)) {    // 막대·캡슐만 이 그라디언트를 씀 (다른 모양은 자기 색을 따로 칠함 — 예전엔 안 쓰는데도 노트마다 만들었음)
+    const g2 = ctx.createLinearGradient(0, yHead - nh / 2, 0, yHead + nh / 2);
+    g2.addColorStop(0, state === 'dead' ? '#6a7088' : '#ffffff');
+    g2.addColorStop(0.35, col);
+    g2.addColorStop(1, state === 'dead' ? '#30354a' : shade(col));
+    ctx.fillStyle = g2;
+  }
   if (sk.note === 'round') {
     // 둥근 캡슐
     roundRect(ctx, x + 1, yHead - nh / 2, nw - 2, nh, nh / 2);
@@ -477,14 +606,18 @@ function drawNote(L, lane, yHead, yTail, state, accent = false) {
   } else if (sk.note === 'hollow') {
     // 속 빈 원 (링)
     const r = Math.min(nw * 0.42, nh * 0.9 + 4);
+    const lw = Math.max(4, r * 0.32);
+    if (state !== 'dead') {              // 빛 번짐은 그려 둔 그림으로 (예전엔 노트마다 매 프레임 흐림 계산)
+      const S = 2 * Math.ceil(r + lw / 2 + 17);
+      drawGlow(ctx, glowSprite(`ring|${r}|${lw}`, S, S, col, 10, (c, w, h) => {
+        c.beginPath(); c.arc(w / 2, h / 2, r - 2, 0, Math.PI * 2); c.lineWidth = lw; c.strokeStyle = col; c.stroke();
+      }), x + nw / 2, yHead);
+    }
     ctx.beginPath();
     ctx.arc(x + nw / 2, yHead, r - 2, 0, Math.PI * 2);
-    ctx.lineWidth = Math.max(4, r * 0.32);
+    ctx.lineWidth = lw;
     ctx.strokeStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = state === 'dead' ? 0 : 10;
     ctx.stroke();
-    ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.arc(x + nw / 2, yHead, Math.max(2, r * 0.22), 0, Math.PI * 2);
     ctx.fillStyle = state === 'dead' ? '#4a5066' : '#ffffff';
@@ -501,10 +634,17 @@ function drawNote(L, lane, yHead, yTail, state, accent = false) {
     const sg = ctx.createLinearGradient(0, yHead - r, 0, yHead + r);
     sg.addColorStop(0, dead ? '#6a7088' : '#ffffff'); sg.addColorStop(0.45, col); sg.addColorStop(1, dead ? '#30354a' : shade(col));
     ctx.fillStyle = sg;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = dead ? 0 : 9;
+    if (!dead) {                         // 빛 번짐은 그려 둔 그림으로
+      const kind = sk.note, S = 2 * Math.ceil(r * 1.25 + 16);
+      drawGlow(ctx, glowSprite(`shape|${kind}|${r}`, S, S, col, 9, (c, w, h) => {
+        c.beginPath();
+        if (kind === 'star') starPath(c, w / 2, h / 2, r * 1.12, r * 0.5);
+        else if (kind === 'heart') heartPath(c, w / 2, h / 2, r);
+        else gemPath(c, w / 2, h / 2, r);
+        c.fillStyle = '#000'; c.fill();
+      }), cx, yHead);
+    }
     ctx.fill();
-    ctx.shadowBlur = 0;
     if (!dead) {
       ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5; ctx.stroke();
       if (sk.note === 'gem') {        // 보석 면
@@ -534,19 +674,23 @@ function drawNote(L, lane, yHead, yTail, state, accent = false) {
     ctx.fill();
     ctx.lineWidth = 3;
     ctx.strokeStyle = dead ? '#4a5066' : col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = dead ? 0 : 14;
+    if (!dead) {                         // 빛 번짐은 그려 둔 그림으로
+      const m = 24;
+      drawGlow(ctx, glowSprite(`neon|${nw}|${nh}`, nw + m * 2, nh + m * 2, col, 14, (c) => {
+        roundRect(c, m + 2, m + 1, nw - 4, nh - 2, Math.min(6, nh / 2)); c.lineWidth = 3; c.strokeStyle = col; c.stroke();
+      }), x + nw / 2, yHead);
+    }
     ctx.stroke();
-    ctx.shadowBlur = 0;
     if (!dead) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fillRect(x + 6, yHead - 1, nw - 12, 2); }
     return;
   } else if (sk.note === 'line') {
     // 얇은 빛줄기
+    if (state !== 'dead') {              // 빛 번짐은 그려 둔 그림으로
+      const m = 20;
+      drawGlow(ctx, glowSprite(`line|${nw}|${nh}`, nw + m * 2, nh + m * 2, col, 12, (c) => { c.fillStyle = col; c.fillRect(m, m, nw, nh); }), x + nw / 2, yHead);
+    }
     ctx.fillStyle = col;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = state === 'dead' ? 0 : 12;
     ctx.fillRect(x, yHead - nh / 2, nw, nh);
-    ctx.shadowBlur = 0;
     return;
   } else {
     // 막대 (기본): 납작한 막대 + 위쪽 광택
@@ -601,10 +745,18 @@ function drawJudgeLine(L, judgeY, pressed, fx = null, now = performance.now()) {
       ctx.fill();
       ctx.lineWidth = 3;
       ctx.strokeStyle = on ? '#ffffff' : lc;
-      ctx.shadowColor = on ? colors[l] : lc;
-      ctx.shadowBlur = on ? 22 : 12;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      if (rb) {                          // 무지개 선: 색이 매 프레임 바뀌어서 그려 둘 수 없음 → 그대로 그림
+        ctx.shadowColor = on ? colors[l] : lc;
+        ctx.shadowBlur = on ? 22 : 12;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      } else {                           // 빛 번짐은 그려 둔 그림으로 (칠 때 커지는 동안엔 같이 키움), 링은 그대로 선명하게
+        const gc = on ? colors[l] : lc, gb = on ? 22 : 12, S = 2 * Math.ceil(r + 38);
+        drawGlow(ctx, glowSprite(`rcp|${r}|${on ? 1 : 0}`, S, S, gc, gb, (c, w, h) => {
+          c.beginPath(); c.arc(w / 2, h / 2, r, 0, Math.PI * 2); c.lineWidth = 3; c.strokeStyle = on ? '#ffffff' : lc; c.stroke();
+        }), cx, judgeY, 1 + grow);
+        ctx.stroke();
+      }
       ctx.beginPath();
       ctx.arc(cx, judgeY, r * 0.55, 0, Math.PI * 2);
       ctx.lineWidth = 1.5;
@@ -622,11 +774,19 @@ function drawJudgeLine(L, judgeY, pressed, fx = null, now = performance.now()) {
     ctx.fillRect(x0 - 9, judgeY + 6, fieldW + 18, L.h - judgeY - 6);
     const th = style === 'thin' ? 2 : 6;
     if (settings.skin.line === 'ghost') drawGhostWisps(ctx, x0, fieldW, judgeY, now);
-    ctx.fillStyle = rb ? rainbowGrad(ctx, x0, fieldW, now) : lc;
-    ctx.shadowColor = lc;
-    ctx.shadowBlur = style === 'thin' ? 12 : 18;
-    ctx.fillRect(x0, judgeY - th / 2, fieldW, th);
-    ctx.shadowBlur = 0;
+    const lgb = style === 'thin' ? 12 : 18;
+    if (rb) {                            // 무지개 선: 색이 매 프레임 바뀌어서 그대로 그림
+      ctx.fillStyle = rainbowGrad(ctx, x0, fieldW, now);
+      ctx.shadowColor = lc;
+      ctx.shadowBlur = lgb;
+      ctx.fillRect(x0, judgeY - th / 2, fieldW, th);
+      ctx.shadowBlur = 0;
+    } else {                             // 빛 번짐은 그려 둔 그림으로 (예전엔 기어 너비만큼 매 프레임 흐림 계산 — 가장 넓은 흐림이었음)
+      const m = Math.ceil(lgb * 1.5) + 3;
+      drawGlow(ctx, glowSprite(`jline|${fieldW}|${th}`, fieldW + m * 2, th + m * 2, lc, lgb, (c) => { c.fillStyle = lc; c.fillRect(m, m, fieldW, th); }), x0 + fieldW / 2, judgeY);
+      ctx.fillStyle = lc;
+      ctx.fillRect(x0, judgeY - th / 2, fieldW, th);
+    }
     if (style !== 'thin') {
       ctx.fillStyle = 'rgba(255,255,255,0.75)';
       ctx.fillRect(x0, judgeY - 1, fieldW, 1);
@@ -1153,9 +1313,10 @@ function drawFxNew(L, judgeY, fx, now, e) {
       ctx.fillStyle = k < 0.25 ? '#fff3b0' : k < 0.55 ? '#ffb340' : '#ff5a2a';
       ctx.beginPath(); ctx.arc(x, y, Math.max(0.5, r), 0, Math.PI * 2); ctx.fill();
     } else if (p.kind === 'snow') {
-      ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#bfe8ff'; ctx.shadowBlur = 6;
+      const sq = Math.max(0.5, Math.round(p.s * 2) / 2), sS = 2 * Math.ceil(sq + 13);    // 빛 번짐은 크기별로 그려 둔 그림으로
+      drawGlow(ctx, glowSprite(`snowp|${sq}`, sS, sS, '#bfe8ff', 6, (c, w, h) => { c.fillStyle = '#ffffff'; c.beginPath(); c.arc(w / 2, h / 2, sq, 0, Math.PI * 2); c.fill(); }), x, y);
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath(); ctx.arc(x, y, p.s, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
       ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x - p.s * 2, y); ctx.lineTo(x + p.s * 2, y); ctx.moveTo(x, y - p.s * 2); ctx.lineTo(x, y + p.s * 2); ctx.stroke();
     } else if (p.kind === 'bat') {
@@ -1458,11 +1619,10 @@ function drawPunch(L, judgeY, fx, now) {
   if (tl < 1 && lineStyleOf() !== 'ring') {
     const lc = LINE_COLORS[settings.skin.line] || C_RED;
     ctx.globalAlpha = (1 - tl) * Math.min(1, 0.5 + 0.35 * k);
+    const ph = 4 + 6 * (1 - tl), pq = Math.round(ph), pm = 39;      // 빛 번짐은 높이(4~10px)별로 그려 둔 그림으로
+    drawGlow(ctx, glowSprite(`lpulse|${fieldW}|${pq}`, fieldW + pm * 2, pq + pm * 2, lc, 24, (c) => { c.fillStyle = '#ffffff'; c.fillRect(pm, pm, fieldW, pq); }), x0 + fieldW / 2, judgeY);
     ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = lc;
-    ctx.shadowBlur = 24;
-    ctx.fillRect(x0, judgeY - 2 - 3 * (1 - tl), fieldW, 4 + 6 * (1 - tl));
-    ctx.shadowBlur = 0;
+    ctx.fillRect(x0, judgeY - 2 - 3 * (1 - tl), fieldW, ph);
     ctx.globalAlpha = 1;
   }
   // 드럼 강타: 기어 전체가 잠깐 번쩍
@@ -1533,12 +1693,15 @@ function drawAccentGlow(L, lane, y) {
   const x = x0 + lane * laneW + 1, w = laneW - 2;
   const nh = Math.max(settings.skin.noteH, 12) + 10;
   const pulse = 0.65 + 0.35 * Math.sin(performance.now() / 80);
+  const blur = Math.max(1, Math.round(14 * pulse));     // 번짐 크기를 1픽셀 단계로 (단계마다 한 번만 그려 둠)
+  const m = 24;
   ctx.save();
+  ctx.globalAlpha = 0.9;
+  drawGlow(ctx, glowSprite(`acc|${w}|${nh}`, w + m * 2, nh + m * 2, '#ff9a3d', blur, (c) => {
+    c.strokeStyle = C_GOLD; c.lineWidth = 2; c.strokeRect(m, m, w, nh);
+  }), x + w / 2, y);
   ctx.strokeStyle = C_GOLD;
   ctx.lineWidth = 2;
-  ctx.shadowColor = '#ff9a3d';
-  ctx.shadowBlur = 14 * pulse;
-  ctx.globalAlpha = 0.9;
   ctx.strokeRect(x, y - nh / 2, w, nh);
   ctx.restore();
 }
@@ -1633,8 +1796,15 @@ function drawCombo(L, combo, popAt, now, judgeY = judgeLineY(L.h)) {
   ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.strokeStyle = cs === 'neon' ? 'rgba(77,225,255,0.35)' : 'rgba(3,6,16,0.55)';
   ctx.strokeText(combo, 0, 0);
   ctx.fillStyle = cg;
-  ctx.shadowColor = cs === 'rainbow' ? rainbowAt(now) : cc[2];
-  ctx.shadowBlur = cs === 'neon' ? 22 : 10;
+  if (cs === 'rainbow') {                // 무지개: 색이 매 프레임 바뀌어서 그대로 그림
+    ctx.shadowColor = rainbowAt(now);
+    ctx.shadowBlur = 10;
+  } else {                               // 빛 번짐은 콤보 숫자가 바뀔 때만 한 번 그려 두고 복사 (예전엔 매 프레임 흐림 계산)
+    const gb = cs === 'neon' ? 22 : 10, txt = String(combo), m = Math.ceil(gb * 1.5) + 3;
+    drawGlow(ctx, glowSlot('combo', `${txt}|${fs}`, Math.ceil(fs * 0.8 * txt.length + fs) + m * 2, Math.ceil(fs * 1.4) + m * 2, cc[2], gb, (c, w, h) => {
+      c.textAlign = 'center'; c.textBaseline = 'middle'; numFont(c, 800, fs); c.fillStyle = '#000'; c.fillText(txt, w / 2, h / 2);
+    }), 0, 0);
+  }
   ctx.fillText(combo, 0, 0);
   ctx.restore();
   ctx.save();
@@ -1676,10 +1846,15 @@ function drawJudgePopup(L, popup, now, judgeY = judgeLineY(L.h)) {
   ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(3,6,16,0.6)';
   ctx.strokeText(JUDGE_TEXT[popup.kind], 0, 0);
   ctx.fillStyle = JUDGE_COLORS[popup.kind];
-  ctx.shadowColor = JUDGE_COLORS[popup.kind];
-  ctx.shadowBlur = small ? 6 : 10;
+  {                                      // 빛 번짐은 글자마다 한 번 그려 두고 복사
+    const gb = small ? 6 : 10, txt = JUDGE_TEXT[popup.kind], m = Math.ceil(gb * 1.5) + 3;
+    drawGlow(ctx, glowSprite(`judge|${txt}|${fs}`, Math.ceil(fs * 0.85 * txt.length + fs) + m * 2, Math.ceil(fs * 1.4) + m * 2, JUDGE_COLORS[popup.kind], gb, (c, w, h) => {
+      c.textAlign = 'center'; c.textBaseline = 'middle'; numFont(c, 900, fs, true, 'semi-condensed');
+      if ('letterSpacing' in c) c.letterSpacing = '1px';
+      c.fillStyle = '#000'; c.fillText(txt, w / 2, h / 2);
+    }), 0, 0);
+  }
   ctx.fillText(JUDGE_TEXT[popup.kind], 0, 0);
-  ctx.shadowBlur = 0;
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   plainFont(ctx);
   if (popup.sub && settings.skin.earlyLate) {      // 빠름·느림 + 몇 ms (빠르면 파랑, 늦으면 주황)
@@ -2204,8 +2379,10 @@ class Game {
 
   loop() {
     cancelAnimationFrame(this.raf);
+    frameMeter.reset();
     const step = () => {
       if (this.phase === 'ended' || this.phase === 'aborted') return;
+      const f0 = performance.now();
       const t = this.clock.now();
       if (this.phase === 'countdown' || this.phase === 'preroll') {
         while (this.clickN < this.clicks.length && t >= this.clicks[this.clickN]) {
@@ -2287,6 +2464,7 @@ class Game {
         this.update();
       }
       this.draw();
+      frameMeter.frame(f0, performance.now());
       this.raf = requestAnimationFrame(step);
     };
     this.raf = requestAnimationFrame(step);
@@ -2343,7 +2521,13 @@ class Game {
     const mode = settings.skin.bgFx || 'soft';
     const on = mode !== 'off' && (this.phase === 'playing' || this.phase === 'preroll' || this.phase === 'countdown' || this.phase === 'paused');
     el.classList.toggle('on', mode !== 'off');
-    if (!on) { el.style.setProperty('--pulse', '0'); el.style.setProperty('--tint', '0'); return; }
+    const last = this.bgLast || (this.bgLast = {});
+    const put = (name, v) => {             // 바뀐 만큼만 씀 (값이 그대로인데 매 프레임 쓰면 그때마다 화면 스타일을 다시 계산함)
+      if (last[name] !== undefined && Math.abs(v - last[name]) < 0.004 && !(v === 0 && last[name] !== 0)) return;
+      last[name] = v;
+      el.style.setProperty(name, v.toFixed(3));
+    };
+    if (!on) { put('--pulse', 0); put('--tint', 0); return; }
     const beats = this.bgBeats || (this.bgBeats = (Array.isArray(this.song.beats) && this.song.beats.length > 8) ? this.song.beats.map(Number) : null);
     let ph;
     if (beats) {
@@ -2362,10 +2546,10 @@ class Game {
     for (const c of this.chorus) if (gt >= c[0] && gt < c[1]) { chorus = clamp((gt - c[0]) / 0.5, 0, 1) * clamp((c[1] - gt) / 0.6, 0, 1); break; }
     const fv = this.fever;
     const fever = fv && fv.mult > 1 && gt <= fv.until + 0.2 ? 1 : 0;
-    const pulse = Math.exp(-ph * 6) * k * (1 + chorus * 0.8);
-    el.style.setProperty('--pulse', pulse.toFixed(3));
-    el.style.setProperty('--tint', (chorus * k).toFixed(3));
-    el.style.setProperty('--fever', (fever * k).toFixed(3));
+    const pulse = perfOpt.lite ? 0 : Math.exp(-ph * 6) * k * (1 + chorus * 0.8);   // 가볍게: 박자마다 숨 쉬는 움직임은 멈춤 (배경 그림은 그대로)
+    put('--pulse', pulse);
+    put('--tint', chorus * k);
+    put('--fever', fever * k);
   }
 
   /* 지금 박자 위치를 BEAT_PH에 (이퀄라이저 판정선이 박자에 맞춰 출렁임) */
@@ -2402,7 +2586,7 @@ class Game {
       }
     }
     const sk = settings.skin;
-    const kl = sk.beatFx === 'strong' ? 1 : sk.beatFx === 'off' ? 0 : 0.55;
+    const kl = perfOpt.lite ? 0 : sk.beatFx === 'strong' ? 1 : sk.beatFx === 'off' ? 0 : 0.55;   // 가볍게: 비트 조명 끔
     const kb = sk.beatBump === 'strong' ? 1 : sk.beatBump === 'off' ? 0 : 0.5;
     const H = this.bHits || [];
     const live = (this.phase === 'playing' || this.phase === 'preroll') && H.length && (kl || kb);
@@ -2554,12 +2738,17 @@ class Game {
       ctx.scale(1 + 0.35 * (1 - pop), 1 + 0.35 * (1 - pop));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      numFont(ctx, 900, laneW < 60 ? 20 : 26);
+      const ffs = laneW < 60 ? 20 : 26, ftxt = `FEVER ×${fv.mult}`;
+      numFont(ctx, 900, ffs);
       ctx.globalAlpha = 0.9;
       ctx.fillStyle = C_GOLD;
-      ctx.shadowColor = '#ff7a3d';
-      ctx.shadowBlur = 12 + 8 * pulse;
-      ctx.fillText(`FEVER ×${fv.mult}`, 0, 0);
+      {                                  // 빛 번짐은 세기(12~20)별로 그려 둔 그림으로
+        const gb = Math.round(12 + 8 * pulse), m = Math.ceil(gb * 1.5) + 3;
+        drawGlow(ctx, glowSprite(`fever|${ftxt}|${ffs}`, Math.ceil(ffs * 0.8 * ftxt.length + ffs) + m * 2, Math.ceil(ffs * 1.4) + m * 2, '#ff7a3d', gb, (c, w, h) => {
+          c.textAlign = 'center'; c.textBaseline = 'middle'; numFont(c, 900, ffs); c.fillStyle = '#000'; c.fillText(ftxt, w / 2, h / 2);
+        }), 0, 0);
+      }
+      ctx.fillText(ftxt, 0, 0);
       ctx.restore();
       plainFont(ctx);
     }

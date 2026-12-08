@@ -139,8 +139,9 @@ class Spectator {
     const dpr = window.devicePixelRatio || 1;
     const r = cv.parentElement.getBoundingClientRect();
     const w = Math.max(40, Math.floor(r.width)), h = Math.max(60, Math.floor(r.height));
-    if (cv.width !== w * dpr || cv.height !== h * dpr) {
-      cv.width = w * dpr; cv.height = h * dpr;
+    const pxW = Math.floor(w * dpr), pxH = Math.floor(h * dpr);      // 정수로 맞춰 비교 (화면 배율 125%·150%에서 매 프레임 캔버스를 새로 만들지 않게)
+    if (cv.width !== pxW || cv.height !== pxH) {
+      cv.width = pxW; cv.height = pxH;
       cv.style.width = w + 'px'; cv.style.height = h + 'px';
     }
     const ctx = cv.getContext('2d');

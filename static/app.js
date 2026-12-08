@@ -260,7 +260,8 @@ function drawBeatLine() {
   const box = cv.parentElement.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   const W = Math.max(60, Math.floor(box.width)), H = Math.max(20, Math.floor(box.height));
-  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const pxW = Math.floor(W * dpr), pxH = Math.floor(H * dpr);        // 정수로 맞춰 비교 (화면 배율 125%·150%에서 매번 캔버스를 새로 만들지 않게)
+  if (cv.width !== pxW || cv.height !== pxH) { cv.width = pxW; cv.height = pxH; }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
@@ -2051,6 +2052,8 @@ function renderSettings() {
   $('#volVal').textContent = settings.volume;
   $('#setLane').value = String(settings.dim);
   $('#setAuto').value = settings.autoPreview === false ? '0' : '1';
+  $('#setLite').value = perfOpt.lite ? '1' : '0';
+  $('#setFps').value = perfOpt.fps ? '1' : '0';
   if (typeof renderHitSetting === 'function') renderHitSetting();
   renderKeysHelp();
 }
@@ -2098,6 +2101,8 @@ $('#setSpeed').addEventListener('input', (e) => { settings.speed = +e.target.val
 $('#setOffset').addEventListener('input', (e) => { settings.offset = +e.target.value; renderSettings(); updateOffsetShow(); });
 $('#setVol').addEventListener('input', (e) => { settings.volume = +e.target.value; yt.volume(settings.volume); renderSettings(); });
 $('#setLane').addEventListener('change', (e) => { settings.dim = +e.target.value; });
+$('#setLite').addEventListener('change', (e) => { perfOpt.lite = e.target.value === '1'; savePerf(); });
+$('#setFps').addEventListener('change', (e) => { perfOpt.fps = e.target.value === '1'; savePerf(); });
 $('#setAuto').addEventListener('change', (e) => { settings.autoPreview = e.target.value === '1'; if (!settings.autoPreview) stopPreview(); });
 
 $('#nick').value = settings.nick || '';

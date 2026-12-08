@@ -807,6 +807,11 @@ dialog::backdrop { background: rgba(0, 0, 0, .65); backdrop-filter: blur(3px); }
               radial-gradient(ellipse at 50% 40%, rgba(255, 95, 162, calc(var(--fever) * .22)), transparent 70%);
   opacity: calc(.35 + var(--pulse) * .9); }
 
+/* 프레임 표시 (설정에서 켬) */
+.fps-meter { position: absolute; left: 8px; top: 8px; z-index: 5; padding: 3px 8px; border-radius: 6px; pointer-events: none;
+  font: 700 11px/1.4 "JetBrains Mono", monospace; color: #9dffc9; background: rgba(4, 6, 14, .72); white-space: nowrap; }
+.fps-meter.bad { color: #ffb14d; }
+
 /* 결과 화면: 최고 기록과 판정 개수·정확도·최대 콤보 비교 */
 .sd { font-style: normal; font-family: var(--head); font-weight: 800; font-size: 12px; letter-spacing: .3px; line-height: 1; }
 .sd:empty { display: none; }
