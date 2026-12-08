@@ -45,6 +45,10 @@ const settings = Object.assign(
   store.get('settings', {})
 );
 settings.fnKeys = Object.assign({ ...DEFAULT_FN }, settings.fnKeys || {});
+/* 성능 설정: 이 기기에만 저장 (프로필로 올리지 않음 — 같은 계정을 PC와 휴대폰에서 같이 쓰면 기기마다 달라야 해서)
+   lite: 가볍게(배경 연출 멈춤 + 화면을 덜 촘촘하게) · fps: 플레이 화면에 프레임 표시 */
+const perfOpt = Object.assign({ lite: false, fps: false }, store.get('perf', {}));
+function savePerf() { store.set('perf', perfOpt); }
 if (!Array.isArray(settings.keys) || settings.keys.length !== 4) settings.keys = [...DEFAULT_KEYS4];
 
 /* ------------------------------------------------------------ 꾸미기 (사람마다 브라우저에 저장) */

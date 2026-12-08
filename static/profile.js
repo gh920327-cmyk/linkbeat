@@ -4,7 +4,7 @@
 'use strict';
 
 // 기기마다 다른 값(유튜브 시작 지연 등)과 로그인 정보는 프로필에 올리지 않음
-const PROFILE_SKIP = new Set(['hostKey', 'profileTok', 'profileId', 'profileUpdated', 'profileLater', 'profileOwner', 'profileDirty', 'ytLag', 'autoLogin']);
+const PROFILE_SKIP = new Set(['hostKey', 'profileTok', 'profileId', 'profileUpdated', 'profileLater', 'profileOwner', 'profileDirty', 'ytLag', 'autoLogin', 'perf']);
 
 const profile = {
   tok: store.get('profileTok', null),
