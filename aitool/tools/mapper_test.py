@@ -4,6 +4,9 @@
  - --all [--skip ..]: 서버의 곡 전부 (이미 새 AI로 만든 곡·지정 곡 빼고). 중간에 꺼도 다시 실행하면 이어서
  - --all-undo       : --all 로 바꾼 곡을 전부 원래 MuG 채보(out 폴더)로 다시 올림
  - --resend <링크>  : 새 AI로 만들어 둔 걸 다시 올림
+ - --dry <링크>     : 시험 — 곡 하나를 지금 방식으로 만들어 보기만 함 (게임에는 안 올림), 걸린 시간을 예전 기록과 비교
+ 빠른 방식(2026-12, 기본): 모델을 한 번만 올려 두는 일꾼(mapper_runner.py)이 후보를 이어서 만들고, 안 쓰일 후보는 건너뜀.
+   문제가 생기면 저절로 예전 방식(후보마다 프로그램을 새로 켬)으로 만듦. 방식은 20_AI채보방식바꾸기.bat 으로 바꿈
  실행기(✦ AI·새 곡)는 linkbeat_ai.py --gen 이 이 파일의 make_body 를 씀 (새 AI가 깔려 있으면)
  곡 하나 되돌리기: 14_원래AI채보로되돌리기.bat (= linkbeat_ai.py --upload <링크>)
 
@@ -12,9 +15,12 @@ Mapperatorinator: https://github.com/OliBomby/Mapperatorinator (MIT)
 import argparse
 import json
 import os
+import queue
+import random
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -42,13 +48,30 @@ def ready():
 
 
 def mapper_mode():
-    """settings.json 의 mapperMode: 'seq'(지금 방식, 기본) / 'server'(동시에 도는 난이도를 AI 하나가 묶어서) / 'parallel'(조각을 32개씩 한꺼번에)
-    — 19_AI방식바꾸기.bat 으로 바꿈. 18_AI속도시험.bat 으로 세 방식 시간을 같은 곡으로 재 볼 수 있음"""
-    v = L.load_settings().get("mapperMode")
-    return v if v in ("seq", "server", "parallel") else "seq"
+    """settings.json 의 mapperMode (20_AI채보방식바꾸기.bat 으로 바꿈 · 없으면 tools\mapper_default.txt · 그것도 없으면 'reuse'):
+      reuse    빠른 방식 — 모델을 한 번만 올려 두고 후보를 이어서 만듦 + 안 쓰일 후보 건너뛰기 (기본)
+      seq      예전 방식 — 후보마다 프로그램을 새로 켬
+      server   seq 와 같지만 동시에 도는 난이도들의 계산을 AI 하나가 묶어서 (시험용)
+      parallel 조각을 32개씩 한꺼번에 (시험용)
+    18_AI속도시험.bat 으로 방식별 시간을 같은 곡으로 재 볼 수 있음"""
+    ok = ("reuse", "seq", "server", "parallel")
+    v = os.environ.get("LB_MAPPER_MODE") or L.load_settings().get("mapperMode")      # 시험용 환경 변수 → 설정
+    if v in ok:
+        return v
+    try:                                               # tools\mapper_default.txt 에 방식 이름이 적혀 있으면 그게 기본 (없으면 빠른 방식)
+        v = (Path(__file__).resolve().parent / "mapper_default.txt").read_text(encoding="utf-8-sig").strip().lower()
+    except OSError:
+        v = ""
+    return v if v in ok else "reuse"
 
 
-def mapper_args(audio, out_dir, sr, ref=None, super_timing=True, server=False, parallel=False, timing_only=False):
+def skip_enabled():
+    """빠른 방식에서 안 쓰일 후보 건너뛰기 (settings.json 의 "mapperSkip": false 면 5개 다 만듦)"""
+    return L.load_settings().get("mapperSkip") is not False
+
+
+def mapper_overrides(audio, out_dir, sr, ref=None, super_timing=True, server=False, parallel=False, timing_only=False):
+    """새 AI(inference.py)에 주는 값들 — 프로그램을 따로 켤 때도, 일꾼에게 맡길 때도 같은 값"""
     q = lambda p: "'" + str(p).replace("\\", "/") + "'"      # Hydra 값 (경로는 / 로)
     args = [f"audio_path={q(audio)}", f"output_path={q(out_dir)}",
             "gamemode=3", "keycount=4", f"difficulty={sr}", "year=2023",
@@ -61,9 +84,17 @@ def mapper_args(audio, out_dir, sr, ref=None, super_timing=True, server=False, p
         args += ["use_server=true"]          # 동시에 도는 여러 난이도의 요청을 AI 하나가 묶어서 계산
     if parallel:
         args += ["parallel=true"]            # 곡 조각들을 차례로 말고 32개씩 한꺼번에 (앞 조각을 안 보고 씀)
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", HF_HOME=str(M / "hf"),
-               PATH=os.pathsep.join([str(ROOT / "bin"), os.environ.get("PATH", "")]))
-    return [str(MPY), str(REPO / "inference.py")] + args, env
+    return args
+
+
+def mapper_env():
+    return dict(os.environ, PYTHONIOENCODING="utf-8", HF_HOME=str(M / "hf"),
+                PATH=os.pathsep.join([str(ROOT / "bin"), os.environ.get("PATH", "")]))
+
+
+def mapper_args(audio, out_dir, sr, ref=None, super_timing=True, server=False, parallel=False, timing_only=False):
+    return ([str(MPY), str(REPO / "inference.py")]
+            + mapper_overrides(audio, out_dir, sr, ref, super_timing, server, parallel, timing_only)), mapper_env()
 
 
 def newest_osu(out_dir, before=()):
@@ -258,12 +289,462 @@ def timing_ref(wav, odir):
     return p
 
 
-def generate(wav, odir, mode=None):
+# ------------------------------------------------------------------ 빠른 방식 ① 모델을 한 번만 올려 두는 일꾼
+RUNNER = Path(__file__).resolve().parent / "mapper_runner.py"
+RMARK = b"@@LB@@ "
+STALL = 15 * 60          # 일하던 일꾼이 이만큼(초) 아무 소식이 없으면 멈춘 걸로 보고 끔
+MAX_LOADS = 8            # 곡 하나에 일꾼을 이보다 많이 켜게 되면(자꾸 죽음) 남은 건 예전 방식으로
+PREWARM_FREE_MB = 0      # 0 = 안 함. 그래픽카드 남은 메모리가 이 이상이면 박자 찾는 동안 두 번째 일꾼의 모델을 미리 올려 둠
+
+
+class Runner:
+    """새 AI 일꾼 하나 — mapper_runner.py 를 켜 두고 후보를 하나씩 맡김 (모델은 일꾼마다 한 번만 올림)"""
+
+    def __init__(self, name, logdir, events):
+        self.name, self.events = name, events
+        self.job = None            # 지금 하는 일 {"id", "sr", "t"} (쉬는 중이면 None)
+        self.alive = True
+        self.done = 0
+        self.last = time.time()
+        logdir.mkdir(parents=True, exist_ok=True)
+        self.log = open(logdir / f"runner{name}.log", "wb")
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self.proc = subprocess.Popen([str(MPY), "-u", str(RUNNER)], cwd=str(REPO), env=mapper_env(),
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     creationflags=flags)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        """일꾼이 내는 글자를 기록 파일에 적고, '@@LB@@ {..}' 소식만 골라 줄 세움"""
+        try:
+            for raw in self.proc.stdout:
+                self.last = time.time()
+                try:
+                    self.log.write(raw)
+                    self.log.flush()
+                except Exception:
+                    pass
+                k = raw.rfind(RMARK)
+                if k < 0:
+                    continue
+                try:
+                    ev = json.loads(raw[k + len(RMARK):].decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                if isinstance(ev, dict):
+                    self.events.put((self, ev))
+        except Exception:
+            pass
+        code = None
+        try:
+            code = self.proc.wait(timeout=30)
+        except Exception:
+            pass
+        self.events.put((self, {"ev": "exit", "code": code}))
+
+    def send(self, obj):
+        try:
+            self.proc.stdin.write((json.dumps(obj, ensure_ascii=True) + "\n").encode("utf-8"))
+            self.proc.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def stop(self):
+        """입력을 닫음 → 하던 일이 없으면 스스로 끝남 (그래픽카드 메모리 비움). 기다리지 않음"""
+        self.alive = False
+        try:
+            self.proc.stdin.close()
+        except Exception:
+            pass
+
+
+def close_runners(runners, wait=20):
+    """일꾼을 모두 끝냄: 입력을 닫고 잠깐 기다렸다가, 안 끝난 건 끔"""
+    for r in runners:
+        r.stop()
+    end = time.time() + wait
+    for r in runners:
+        try:
+            r.proc.wait(timeout=max(0.1, end - time.time()))
+        except Exception:
+            try:
+                r.proc.kill()
+            except Exception:
+                pass
+        try:
+            r.log.close()
+        except Exception:
+            pass
+
+
+def reuse_jobs(loaded=1):
+    """일꾼 loaded 개가 이미 모델을 올려 둔 상태에서, 동시에 몇 개까지 만들지 → (개수, 고정인지)
+    parallel_jobs 와 같은 셈: 한 개에 약 2GB, 다른 프로그램 몫 1.5GB — 다만 켜 둔 일꾼 몫은 이미 쓰고 있으니 남은 메모리로 '더 켤 수'를 셈"""
+    v = L.load_settings().get("mapperJobs")
+    if v is not None:
+        try:
+            return max(1, min(4, int(v))), True
+        except (TypeError, ValueError):
+            pass
+    free = gpu_free_mb()
+    return (2 if free is None else max(1, min(4, loaded + (free - 1500) // 2000))), False
+
+
+# ------------------------------------------------------------------ 빠른 방식 ② 안 쓰일 후보 건너뛰기
+# 후보는 5개를 만들지만 난이도는 4개라 하나는 늘 안 쓰임 (121곡 전부 그랬음). 어느 게 안 쓰일지는 곡마다 달라서,
+# 먼저 만든 후보(1.3, 그다음 1.9)의 ★·스트림으로 나머지를 가늠해 보고 '안 쓰일 후보'를 맨 뒤로 미뤘다가 건너뜀.
+#  - 1.3·1.9 후보의 ★가 붙어 있으면(쉬움·보통이 비슷해짐) 건너뛰지 않고 예전처럼 5개 중에서 고름
+#  - 가늠이 애매하면(이미 만들고 있는 후보가 안 쓰일 것 같으면) 5개 다 만듦
+#  - 다 만든 뒤 못 쓸 후보(통째로 빈 것·실패)가 있으면 건너뛴 후보도 만듦
+# 121곡으로 따져 보니: 약 92곡에서 하나를 건너뛰고(뒤쪽 시간 약 21% 절약), 난이도 사이 간격·목표 ★와의 차이는 5개 다 만들 때와 같은 수준
+# 아래 숫자는 2026-12-07 까지 만든 121곡에서 구한 것 — SRS 가 SKIP_SRS 와 같을 때만 맞음 (다르면 건너뛰기 안 함)
+SKIP_SRS = [1.3, 1.9, 2.5, 3.1, 3.8]
+# 1.3 후보만 보고:   ★ = a + b×(1.3의 ★),               스트림 = c + d×(1.3의 스트림)
+SKIP_T1 = {1.9: (1.716, 0.818, 0.26, 0.72), 2.5: (4.066, 0.901, 0.551, 0.365),
+           3.1: (4.327, 1.22, 0.552, 0.43), 3.8: (4.045, 1.759, 0.574, 0.411)}
+# 1.3·1.9 를 보고:  ★ = a + b×(1.3의 ★) + c×(1.9의 ★),  스트림 = d + e×(1.3의 스트림) + f×(1.9의 스트림)
+SKIP_T2 = {2.5: (2.719, 0.259, 0.785, 0.415, -0.009, 0.519), 3.1: (2.957, 0.567, 0.799, 0.423, 0.075, 0.493),
+           3.8: (1.353, 0.475, 1.569, 0.442, 0.043, 0.511)}
+SKIP_RANGE = {1.3: (1.8, 5.0), 1.9: (2.2, 6.8)}   # 지금까지 본 ★ 범위(1.3: 2.2~4.3 · 1.9: 2.7~5.8)를 크게 벗어난 곡은 가늠하지 않음
+SKIP_NEAR = 0.8          # 1.3·1.9 후보의 ★ 차이가 이보다 작으면 다 만듦
+N_DIFFS = 4
+
+
+def _pick_names(cands, targets):
+    """L.pick_for_diffs 와 같은 규칙을 (★, 스트림, 이름)만으로 → 쓰이는 이름들
+    (가늠용: 아직 안 만든 후보는 노트가 없어서 스트림 비율을 숫자로 받음. pick_for_diffs 를 고치면 여기도 같이)"""
+    c = sorted(cands, key=lambda x: x[0])
+    used, lo = set(), -1.0
+    for d in L.DIFF_ORDER:
+        if d not in targets:
+            continue
+        tgt = targets[d]
+        pool = [i for i, x in enumerate(c) if x[0] >= lo and i not in used] or \
+               [i for i in range(len(c)) if i not in used] or list(range(len(c)))
+        best = min(abs(c[j][0] - tgt) for j in pool)
+        near = [j for j in pool if abs(c[j][0] - tgt) <= best + 0.5]
+        i = max(near, key=lambda j: (c[j][1], -abs(c[j][0] - tgt)))
+        used.add(i)
+        lo = c[i][0]
+    return {c[i][2] for i in used}
+
+
+def skip_guess(targets, known):
+    """known: {별점: (★, 스트림)} — 이미 만든 후보 (1.3 은 꼭, 1.9 가 있으면 더 정확). 나머지는 표로 가늠
+    → '안 쓰일 후보'의 별점 (가늠할 수 없으면 None)"""
+    if list(SRS) != SKIP_SRS or not targets or sum(1 for d in L.DIFF_ORDER if d in targets) != N_DIFFS:
+        return None
+    if 1.3 not in known:
+        return None
+    for sr, (lo, hi) in SKIP_RANGE.items():
+        if sr in known and not lo <= known[sr][0] <= hi:
+            return None
+    s13, m13 = known[1.3]
+    cands = []
+    for sr in SRS:
+        if sr in known:
+            cands.append((known[sr][0], known[sr][1], sr))
+        elif 1.9 in known:
+            a, b, c, d, e, f = SKIP_T2[sr]
+            s19, m19 = known[1.9]
+            cands.append((a + b * s13 + c * s19, min(1.0, max(0.0, d + e * m13 + f * m19)), sr))
+        else:
+            a, b, c, d = SKIP_T1[sr]
+            cands.append((a + b * s13, min(1.0, max(0.0, c + d * m13)), sr))
+    used = _pick_names(cands, L.relative_targets(targets))
+    left = [sr for sr in SRS if sr not in used]
+    return left[0] if len(left) == 1 else None
+
+
+def cand_stats(path, duration):
+    """만든 후보 → (★, 스트림 비율, 노트들)"""
+    import chartgen
+    notes = [n for n in L.osu_to_notes(path) if duration is None or n["t"] <= duration + 1]
+    return chartgen.star_rating(notes, 4), L.stream_ratio(notes), notes
+
+
+def cands_usable(stats, duration):
+    """고를 때(choose) 실제로 쓸 수 있는 후보 수: 노트 20개 이상 + 곡에서 쳐야 할 곳의 85% 이상을 찍은 것"""
+    cl = [(s[0], s[2], str(sr)) for sr, s in stats.items() if len(s[2]) >= 20]
+    if not cl:
+        return 0
+    active = L.active_secs(cl, duration)
+    return sum(1 for c in cl if L.coverage(c[1], active) >= L.MIN_COVER)
+
+
+def generate_reuse(wav, odir, targets=None, duration=None):
+    """빠른 방식 → ({별점: .osu 경로}, 기록). 일꾼을 못 쓰면 예외를 냄 (generate 가 예전 방식으로 처음부터 다시 만듦)
+     1) 일꾼 A 가 첫 후보(박자 찾기 포함)를 만듦 — 만드는 내용은 예전과 같음
+     2) 나머지 후보는 일꾼들이 모델을 올려 둔 채로 이어서 (그래픽카드 메모리에 맞춰 일꾼 수 · 게임 중이면 하나씩)
+     3) 안 쓰일 후보는 맨 뒤로 미뤘다가 건너뜀 (애매하면 다 만듦)
+     일꾼에서 실패한 후보만 끝나고 예전 방식(프로그램을 따로 켜서)으로 다시 만듦"""
+    if not RUNNER.exists():
+        raise RuntimeError("mapper_runner.py 가 없어요")
+    events = queue.Queue()
+    runners, made, failed, stats = [], {}, [], {}
+    info = {"skip": None, "why": "", "loads": 0}
+    names = iter("ABCDEFGHIJKLMNOP")
+    seq = [0]
+    rng = random.SystemRandom()
+    first, second = SRS[0], SRS[1]
+    plan = {"held": None, "decided": True}
+    pending = []
+
+    def spawn():
+        r = Runner(next(names), odir, events)
+        runners.append(r)
+        info["loads"] += 1
+        return r
+
+    def give(r, sr, ref=None, super_timing=True):
+        d = odir / f"sr{sr:.1f}"
+        d.mkdir(parents=True, exist_ok=True)
+        seq[0] += 1
+        ov = mapper_overrides(wav, d, sr, ref, super_timing) + [f"seed={rng.randint(0, 65535)}"]
+        r.job = {"id": seq[0], "sr": sr, "t": time.time()}
+        r.last = time.time()
+        if r.send({"id": seq[0], "overrides": ov}):
+            return True
+        r.job, r.alive = None, False
+        return False
+
+    def pump(timeout=0.5):
+        """일꾼 소식 하나 → (종류, 일꾼, 그 일, 내용). 없으면 None"""
+        try:
+            r, ev = events.get(timeout=timeout)
+        except queue.Empty:
+            now = time.time()
+            for r in runners:                              # 멈춘 일꾼은 끔 (끄면 'exit' 소식이 옴)
+                if r.alive and r.job and now - r.last > STALL:
+                    SAY(f"  ⚠ 일꾼 {r.name} 이 {STALL // 60}분째 소식이 없어서 꺼요")
+                    r.last = now
+                    try:
+                        r.proc.kill()
+                    except Exception:
+                        pass
+            return None
+        kind = ev.get("ev")
+        job = None
+        if kind in ("done", "fail"):
+            if not r.job or ev.get("id") != r.job["id"]:   # 미리 올리기 같은, 후보 만들기가 아닌 일의 소식
+                return ("note", r, None, ev)
+            job, r.job = r.job, None
+            r.done += kind == "done"
+        elif kind == "exit":
+            r.alive = False
+            job, r.job = r.job, None
+        return (kind, r, job, ev)
+
+    def release(why):
+        """미뤄 둔 후보도 만들기로"""
+        held = plan["held"]
+        if held is None:
+            return
+        SAY(f"  별점 {held} 후보도 만들어요 ({why})")
+        pending.append(held)
+        pending.sort()
+        plan["held"] = None
+        info["skip"], info["why"] = None, why
+
+    def decide():
+        """별점 1.9 가 끝난 뒤: 건너뛸 후보를 다시 가늠"""
+        held = plan["held"]
+        if held is None:
+            return
+        if second not in made:
+            return release("앞 후보를 못 만들어서")
+        try:
+            for sr in made:
+                if sr not in stats:
+                    stats[sr] = cand_stats(made[sr], duration)
+            if stats[second][0] - stats[first][0] < SKIP_NEAR:
+                return release("쉬움·보통 후보가 비슷해서 5개 중에서 고르려고")
+            u = skip_guess(targets, {sr: stats[sr][:2] for sr in stats})
+            if u == held:
+                SAY(f"  별점 {held} 후보는 안 쓰일 걸로 보여서 건너뛰어요")
+                info["why"] = "1.3·1.9 로 가늠"
+                return
+            if u is not None and u in pending:             # 아직 시작 안 한 다른 후보가 안 쓰일 것 같으면 그쪽을 건너뜀
+                SAY(f"  별점 {u} 후보는 안 쓰일 걸로 보여서 건너뛰어요 (대신 {held} 를 만들어요)")
+                pending.remove(u)
+                pending.append(held)
+                pending.sort()
+                plan["held"] = u
+                info["skip"], info["why"] = u, "1.3·1.9 로 가늠"
+                return
+            release("어느 후보가 안 쓰일지 애매해서")
+        except Exception as e:
+            release(f"가늠을 못 해서: {str(e)[:80]}")
+
+    clean = False
+    try:
+        t0 = time.time()
+        a = spawn()
+        SAY(f"AI가 채보 쓰는 중... 새 AI 1/{len(SRS)} (osu 별점 {first} · 박자 찾는 중)")
+        ref = None
+        for super_timing in (True, False):
+            if not a.alive or not give(a, first, None, super_timing):
+                break
+            if super_timing and PREWARM_FREE_MB:           # 박자 찾는 동안 두 번째 일꾼의 모델을 미리 올려 둠 (메모리가 넉넉할 때만)
+                try:
+                    j0, f0 = parallel_jobs()
+                    free = gpu_free_mb()
+                    if j0 > 1 and free is not None and free >= PREWARM_FREE_MB and not (None if f0 else busy_reason(before_start=True)):
+                        spawn().send({"cmd": "warm", "overrides": mapper_overrides(wav, odir / f"sr{second:.1f}", second) + ["seed=0"]})
+                except Exception:
+                    pass
+            res = None
+            while res is None:
+                x = pump()
+                if x and x[1] is a and x[0] in ("done", "fail", "exit"):
+                    res = x
+            if res[0] == "done" and res[3].get("path") and Path(res[3]["path"]).is_file():
+                ref = Path(res[3]["path"])
+                info["mem_first"] = res[3].get("mem")
+                break
+            if res[0] == "exit":
+                break
+            if super_timing:
+                SAY("  박자 찾기를 빠른 방식으로 바꿔서 다시 해 볼게요")
+        if ref is None:
+            raise RuntimeError("일꾼이 첫 후보(박자)를 만들지 못했어요")
+        made[first] = ref
+        info["first"] = round(time.time() - t0)
+        SAY(f"  별점 {first} 완성 ({time.time() - t0:.0f}초)")
+        if a.send({"cmd": "drop_base"}):                   # 박자 찾기용 모델은 이제 안 씀 → 내리고 나서 남은 메모리를 잼
+            end = time.time() + 15
+            while time.time() < end:
+                x = pump(0.2)
+                if x and x[1] is a and (x[0] == "exit" or x[3].get("ev") == "dropped" or x[3].get("cmd") == "drop_base"):
+                    info["mem_after_drop"] = x[3].get("mem")
+                    break
+
+        # 건너뛸 후보 가늠 (첫 후보로) — 그 후보는 맨 뒤로 미뤄 둠
+        pending[:] = list(SRS[1:])
+        try:
+            if skip_enabled() and targets and duration:
+                stats[first] = cand_stats(ref, duration)
+                held = skip_guess(targets, {first: stats[first][:2]})
+                if held is not None and held not in (first, second):
+                    pending[:] = [sr for sr in SRS[1:] if sr != held]
+                    plan["held"], plan["decided"] = held, False
+                    info["skip"], info["why"] = held, "1.3 으로 가늠"
+        except Exception as e:
+            pending[:] = list(SRS[1:])
+            plan["held"], plan["decided"] = None, True
+            info["skip"] = None
+            SAY(f"  (건너뛸 후보는 가늠하지 못했어요: {str(e)[:80]})")
+
+        jobs, fixed = reuse_jobs(max(1, sum(1 for r in runners if r.alive)))
+        auto = not fixed
+        busy = busy_reason(before_start=True) if auto else None
+        checked, said = time.time(), busy
+        if busy:
+            SAY(f"  {busy}이라 하나씩 만들어요 (게임이 끝나면 다음 것부터 동시에)")
+        else:
+            SAY(f"AI가 채보 쓰는 중... 나머지 {len(pending)}개 난이도 (한가하면 {min(jobs, len(pending))}개씩 동시에)")
+        t1 = time.time()
+        while True:
+            while pending or any(r.job for r in runners):
+                now = time.time()
+                if auto and pending and now - checked > 5:
+                    busy, checked = busy_reason(), time.time()
+                    if busy != said:
+                        SAY(f"  {busy}이라 지금 것만 마저 하고 하나씩 만들어요" if busy else "  게임이 끝나서 다시 동시에 만들어요")
+                        said = busy
+                limit = 1 if busy else jobs
+                working = [r for r in runners if r.alive and r.job]
+                idle = [r for r in runners if r.alive and not r.job]
+                if busy and len(working) + len(idle) > 1:      # 게임 중: 쉬는 일꾼은 꺼서 그래픽카드 메모리를 비움 (하나는 남김)
+                    for r in idle[(0 if working else 1):]:
+                        r.stop()
+                    idle = idle[:(0 if working else 1)]
+                while pending and len(working) < limit:
+                    if idle:
+                        r = idle.pop(0)
+                    elif info["loads"] < MAX_LOADS:
+                        r = spawn()
+                    else:
+                        break
+                    sr = pending.pop(0)
+                    if give(r, sr, ref):
+                        working.append(r)
+                    else:
+                        pending.insert(0, sr)
+                if pending and not working and info["loads"] >= MAX_LOADS and not any(r.alive for r in runners):
+                    SAY("  ⚠ 일꾼이 자꾸 꺼져서 남은 후보는 예전 방식으로 만들어요")
+                    failed.extend(pending)
+                    del pending[:]
+                    break
+                x = pump()
+                if not x:
+                    continue
+                kind, r, job, ev = x
+                if not job:
+                    continue
+                sr = job["sr"]
+                p = Path(ev["path"]) if kind == "done" and ev.get("path") else None
+                if p is not None and p.is_file():
+                    made[sr] = p
+                    count = len(made) + len(pending) + len(failed) + sum(1 for q in runners if q.job)
+                    SAY(f"AI가 채보 쓰는 중... 새 AI {len(made)}/{count} 완성 (별점 {sr} · {time.time() - job['t']:.0f}초)")
+                else:
+                    why = str(ev.get("err") or ("일꾼이 꺼짐" if kind == "exit" else "결과 파일 없음"))[:120]
+                    SAY(f"  ⚠ 별점 {sr} 실패: {why}")
+                    failed.append(sr)
+                if not plan["decided"] and sr == second:
+                    plan["decided"] = True
+                    decide()
+            if plan["held"] is None:
+                break
+            # 마지막 확인: 못 쓸 후보(통째로 비었거나 실패)가 있으면 건너뛴 후보도 만듦
+            try:
+                for sr in made:
+                    if sr not in stats:
+                        stats[sr] = cand_stats(made[sr], duration)
+                ok = cands_usable({sr: stats[sr] for sr in made}, duration)
+            except Exception:
+                ok = 0
+            if failed or ok < N_DIFFS:
+                release("못 쓸 후보가 있어서")
+                if info["loads"] >= MAX_LOADS and not any(r.alive for r in runners):
+                    failed.extend(pending)
+                    del pending[:]
+                    break
+                continue
+            SAY(f"  별점 {plan['held']} 후보는 만들지 않았어요 (안 쓰일 후보)")
+            break
+        info["rest"] = round(time.time() - t1)
+        SAY(f"  나머지 난이도 {time.time() - t1:.0f}초 (일꾼 {info['loads']}개)")
+        clean = not failed
+    finally:
+        if clean:                                          # 다 잘 끝남: 일꾼은 뒤에서 알아서 끝나게 (기다리지 않음)
+            for r in runners:
+                r.stop()
+            threading.Thread(target=close_runners, args=(runners,), daemon=True).start()
+        else:                                              # 다시 만들 게 있거나 문제가 생김: 그래픽카드 메모리부터 비움
+            close_runners(runners)
+    for sr in sorted(set(failed)):                         # 일꾼에서 실패한 것만 예전 방식(프로그램을 따로 켜서)으로 다시
+        if sr in made:
+            continue
+        SAY(f"AI가 채보 쓰는 중... 별점 {sr} 다시 (혼자)")
+        p = run_one(wav, odir / f"sr{sr:.1f}", sr, ref=ref)
+        if p is not None:
+            made[sr] = p
+    if failed:
+        info["retried"] = sorted(set(failed))
+    return made, info
+
+
+def generate(wav, odir, mode=None, targets=None, duration=None):
     """별점 단계마다 새 AI로 채보 → [.osu 경로]. 첫 채보의 박자를 나머지 난이도에도 그대로 씀 (난이도끼리 박자가 같게)
     mode (없으면 settings 의 mapperMode):
-      seq      첫 채보(박자 찾기 포함)는 혼자, 나머지는 그래픽카드 메모리에 맞춰 동시에 (지금 방식)
+      reuse    빠른 방식: 일꾼이 모델을 올려 둔 채로 후보를 이어서 만듦 + 안 쓰일 후보 건너뛰기 (문제가 생기면 아래 seq 로)
+      seq      첫 채보(박자 찾기 포함)는 혼자, 나머지는 그래픽카드 메모리에 맞춰 동시에 (예전 방식 · 후보마다 프로그램을 새로 켬)
       server   위와 같지만 동시에 도는 난이도들의 계산을 AI 하나가 묶어서
-      parallel 박자만 먼저 찾고, 난이도마다 곡 조각들을 32개씩 한꺼번에 (조각이 앞 조각을 안 보고 씀)"""
+      parallel 박자만 먼저 찾고, 난이도마다 곡 조각들을 32개씩 한꺼번에 (조각이 앞 조각을 안 보고 씀)
+    targets(기존 채보 ★)·duration 은 빠른 방식에서 안 쓰일 후보를 가늠할 때만 씀 (없으면 5개 다 만듦)"""
     mode = mode or mapper_mode()
     if odir.exists():
         shutil.rmtree(odir, ignore_errors=True)
@@ -271,6 +752,16 @@ def generate(wav, odir, mode=None):
     t_start = time.time()
     made, ref = {}, None
     rest = list(SRS)
+    note = {}
+    if mode == "reuse":
+        try:
+            made, note = generate_reuse(wav, odir, targets, duration)
+            rest = []
+        except Exception as e:
+            traceback.print_exc()
+            SAY(f"  ⚠ 빠른 방식에서 문제가 생겨서 예전 방식으로 만들어요: {str(e)[:200]}")
+            made, ref, rest = {}, None, list(SRS)
+            note = {"fallback": str(e)[:200]}
     if mode == "parallel":
         SAY(f"AI가 채보 쓰는 중... 박자 찾는 중 (빠른 방식)")
         tref = timing_ref(wav, odir)
@@ -313,7 +804,11 @@ def generate(wav, odir, mode=None):
             dst = odir / f"sr{sr:.1f}_m.osu"
             shutil.copy2(made[sr], dst)
             out.append(dst)
-    (odir / "mode.json").write_text(json.dumps({"mode": mode, "secs": round(time.time() - t_start)}), encoding="utf-8")
+    try:
+        rec = dict({"mode": mode, "secs": round(time.time() - t_start), "made": [sr for sr in SRS if sr in made]}, **note)
+        (odir / "mode.json").write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        (odir / "mode.json").write_text(json.dumps({"mode": mode, "secs": round(time.time() - t_start)}), encoding="utf-8")
     return out
 
 
@@ -374,7 +869,7 @@ def make_body(vid, wav, targets, duration, title=""):
     """실행기(채보 엔진)용: 받은 오디오(wav) + 기존 채보 ★ → 서버에 보낼 body (올리는 건 실행기가 함)"""
     odir = OUTM / vid
     t0 = time.time()
-    made = generate(wav, odir)
+    made = generate(wav, odir, targets=targets, duration=duration)
     if not made:
         raise RuntimeError("새 AI가 채보를 하나도 못 만들었어요.")
     quiet = find_quiet(wav, made, duration)
@@ -401,7 +896,7 @@ def make_song(srv, vid):
         wav, _ = L.download_audio(vid, wdir)
         odir = OUTM / vid
         t0 = time.time()
-        made = generate(wav, odir)
+        made = generate(wav, odir, targets=targets, duration=duration)
         if not made:
             raise RuntimeError("새 AI가 채보를 하나도 못 만들었어요.")
         quiet = find_quiet(wav, made, duration)
@@ -434,6 +929,47 @@ def cmd_try(link):
     SAY("\n완료! 난이도별 비교 (★ = 링크비트 별점)")
     say_table(targets, basic, chosen)
     SAY("\n게임을 새로고침하고 이 곡을 쳐 보세요. 원래 AI 채보로 돌리려면 14_원래AI채보로되돌리기.bat")
+
+
+def cmd_dry(link):
+    """시험: 곡 하나를 지금 방식으로 만들어 보기만 함 — 게임·서버에는 아무것도 안 올림. 걸린 시간을 예전 기록과 비교
+    결과는 out_mapper\\_dry\\<곡ID>\\ 에 (summary.json · mode.json · runner*.log)"""
+    import chartgen
+    need_installed()
+    srv = L.get_server(need_key=False)                 # 곡 정보만 읽음
+    vid = L.parse_vid(link) or link.strip()
+    song = srv.call("GET", f"songs/{vid}")
+    title = song.get("title", vid)
+    basic = song.get("charts") or {}
+    targets = {d: chartgen.star_rating(basic[d], 4) for d in L.DIFF_ORDER if basic.get(d)}
+    if not targets:
+        raise SystemExit("이 곡에는 4키 기본 채보가 없어요.")
+    duration = float(song.get("duration") or 900)
+    SAY(f"\n시험 (게임에는 안 올림): {title}")
+    SAY(f"방식: {dict(MODES)[mapper_mode()]}" + ("" if mapper_mode() != "reuse" or skip_enabled() else " (후보는 5개 다 만듦)"))
+    SAY("오디오 받는 중")
+    wdir = L.WORK / ("dry_" + vid)
+    odir = OUTM / "_dry" / vid
+    try:
+        wav, _ = L.download_audio(vid, wdir)
+        t0 = time.time()
+        made = generate(wav, odir, targets=targets, duration=duration)
+        if not made:
+            raise RuntimeError("새 AI가 채보를 하나도 못 만들었어요.")
+        quiet = find_quiet(wav, made, duration)
+        body, chosen, cands = choose(made, targets, duration, quiet)
+        secs = time.time() - t0
+        save(odir, vid, title, targets, body, chosen, cands, secs)
+    finally:
+        shutil.rmtree(wdir, ignore_errors=True)
+    say_table(targets, basic, chosen)
+    old = None
+    try:
+        old = json.loads((OUTM / vid / "summary.json").read_text(encoding="utf-8")).get("secs")
+    except Exception:
+        pass
+    SAY(f"\n걸린 시간: {secs / 60:.1f}분 ({secs:.0f}초)" + (f" · 이 곡의 예전 기록: {old / 60:.1f}분 ({old}초)" if old else ""))
+    SAY(f"게임에는 아무것도 올리지 않았어요. 결과 폴더: {odir}")
 
 
 def cmd_all(skip):
@@ -527,7 +1063,7 @@ def cmd_resend(link):
 
 SPEED = OUTM / "_speed"
 SPEED_BACKUP = ROOT / "backup_speed"
-MODES = [("seq", "지금 방식"), ("server", "2번 (난이도 묶어서)"), ("parallel", "1번 (조각 한꺼번에)")]
+MODES = [("reuse", "빠른 방식"), ("seq", "예전 방식"), ("server", "2번 (난이도 묶어서)"), ("parallel", "1번 (조각 한꺼번에)")]
 WORKING = ("claimed", "info", "download", "analyze", "ai", "upload")
 
 
@@ -553,7 +1089,7 @@ def chart_stats(chosen):
 
 
 def cmd_speed(ids):
-    """속도 시험: 같은 곡을 세 방식(지금 / 2번 / 1번)으로 만들어 걸린 시간·별점·노트 수 비교 → 1번 방식 채보는 게임에 잠깐 올림"""
+    """속도 시험: 같은 곡을 방식마다(빠른 / 예전 / 2번 / 1번) 만들어 걸린 시간·별점·노트 수 비교 → 1번 방식 채보는 게임에 잠깐 올림"""
     import chartgen
     need_installed()
     srv = L.get_server(need_key=True)
@@ -562,7 +1098,7 @@ def cmd_speed(ids):
         sums = sorted((p for p in OUTM.glob("*/summary.json") if not p.parent.name.startswith("_")),
                       key=lambda p: -p.stat().st_mtime)
         ids = [p.parent.name for p in sums][:2]
-    SAY(f"속도 시험: {len(ids)}곡 × 3가지 방식 (곡마다 15~20분쯤)")
+    SAY(f"속도 시험: {len(ids)}곡 × {len(MODES)}가지 방식 (곡마다 20~27분쯤)")
     rows = []
     for vid in ids:
         song = srv.call("GET", f"songs/{vid}")
@@ -582,7 +1118,7 @@ def cmd_speed(ids):
                 odir = SPEED / vid / mode
                 t0 = time.time()
                 try:
-                    made = generate(wav, odir, mode)
+                    made = generate(wav, odir, mode, targets=targets, duration=duration)
                 except Exception as e:
                     traceback.print_exc()
                     made = []
@@ -646,15 +1182,24 @@ def cmd_speed_undo():
 
 def cmd_mode(mode):
     names = dict(MODES)
+    skip = None
     if mode not in names:
-        SAY(f"지금 방식: {names[mapper_mode()]}")
-        SAY("  1 = 지금 방식 · 2 = 난이도 묶어서 · 3 = 조각 한꺼번에")
-        mode = {"1": "seq", "2": "server", "3": "parallel"}.get(input("번호: ").strip(), "")
+        cur = mapper_mode()
+        SAY(f"지금 방식: {names[cur]}" + (" (후보는 5개 다 만듦)" if cur == "reuse" and not skip_enabled() else ""))
+        SAY("  1 = 빠른 방식 (모델을 한 번만 올려 두고, 안 쓰일 후보는 건너뜀) ← 기본")
+        SAY("  2 = 빠른 방식인데 후보는 5개 다 만들기")
+        SAY("  3 = 예전 방식 (후보마다 프로그램을 새로 켬)")
+        SAY("  4 = 난이도 묶어서 (시험용) · 5 = 조각 한꺼번에 (시험용)")
+        pick = input("번호: ").strip()
+        mode = {"1": "reuse", "2": "reuse", "3": "seq", "4": "server", "5": "parallel"}.get(pick, "")
         if mode not in names:
             SAY("바꾸지 않았어요.")
             return
+        skip = pick != "2"
     st = L.load_settings()
     st["mapperMode"] = mode
+    if skip is not None:
+        st["mapperSkip"] = skip
     L.save_settings(st)
     SAY(f"앞으로 새 곡 AI 채보는 '{names[mode]}'으로 만들어요. (실행기를 다시 켤 필요 없어요)")
 
@@ -663,15 +1208,16 @@ def main():
     ap = argparse.ArgumentParser(description="새 AI(Mapperatorinator) 채보")
     ap.add_argument("--try", dest="try_", default="")
     ap.add_argument("--resend", default="")
+    ap.add_argument("--dry", default="", help="시험: 만들어 보기만 하고 게임에는 안 올림")
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--all-undo", action="store_true")
     ap.add_argument("--skip", nargs="*", default=[])
     ap.add_argument("--speed", nargs="*", default=None, help="속도 시험 (곡 링크/ID, 비우면 최근 2곡)")
     ap.add_argument("--speed-undo", action="store_true")
-    ap.add_argument("--mode", nargs="?", const="", default=None, help="AI 채보 방식 바꾸기 (seq/server/parallel)")
+    ap.add_argument("--mode", nargs="?", const="", default=None, help="AI 채보 방식 바꾸기 (reuse/seq/server/parallel)")
     argv = sys.argv[1:]
     for i, x in enumerate(argv[:-1]):                 # '-'로 시작하는 곡 ID
-        if x in ("--try", "--resend") and argv[i + 1].startswith("-"):
+        if x in ("--try", "--resend", "--dry") and argv[i + 1].startswith("-"):
             argv[i:i + 2] = [f"{x}={argv[i + 1]}"]
             break
     tail, speed = [], None
@@ -695,6 +1241,9 @@ def main():
             return
         if a.mode is not None:
             cmd_mode(a.mode)
+            return
+        if a.dry:
+            cmd_dry(a.dry)
             return
         if a.all_undo:
             cmd_all_undo()
