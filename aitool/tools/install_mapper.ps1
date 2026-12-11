@@ -11,7 +11,7 @@ $Venv   = Join-Path $M 'venv'
 $Py     = Join-Path $Venv 'Scripts\python.exe'
 $Dl     = Join-Path $Root 'download'
 $Uv     = Join-Path $Root 'uv\uv.exe'
-$RepoCommit   = '0e2b0e387aab4b35c64b0b11b12d47578dea7587'   # Mapperatorinator (2026-08-13, V32)
+$RepoCommit   = 'd31a634710945d74eb8efb72d54c0ea85a6d60c2'   # Mapperatorinator (2026-11-13, V32 · 박자·긴 노트·시간 없는 노트 버그 수정 포함)
 $SliderCommit = 'ea28c484a0a542d6e094e25aa02e1529ff2c8313'   # osu! 파일 읽는 부품
 
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $Root 'python'
