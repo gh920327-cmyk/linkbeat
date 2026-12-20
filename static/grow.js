@@ -641,7 +641,7 @@ function renderEventDlg() {
   $('#evCur').textContent = ev.cur;
   $('#evCurBox').title = ev.curName;
   $('#evCandy').textContent = fmtN(ev.candy);
-  $('#evHow').innerHTML = `곡을 끝까지 칠 때마다 ${ev.cur}를 받아요 (S 랭크·풀콤보면 더) · <b>친구와 멀티면 2배</b> · 가끔 나오는 <b>${esc(ev.sp || '특별 노트')}</b>를 치면 하나에 +1 (한 판 최대 ${ev.pkMax || 30})`;
+  $('#evHow').innerHTML = `곡을 끝까지 칠 때마다 ${ev.cur}를 받아요 (AA 랭크 이상·풀콤보면 더) · <b>친구와 멀티면 2배</b> · 가끔 나오는 <b>${esc(ev.sp || '특별 노트')}</b>를 치면 하나에 +1 (한 판 최대 ${ev.pkMax || 30})`;
   $('#evTip').textContent = `이벤트가 끝나면 남은 ${ev.cur}는 1개당 ${ev.conv || 2}♪로 바꿔 드려요. 받은 꾸미기는 끝난 뒤에도 계속 쓸 수 있어요.`;
   $('#evLeft').textContent = evLeftText(ev.endsIn);
   const done = ev.missions.filter((m) => m.done).length;

@@ -2212,3 +2212,132 @@ body.touch .key-section { display: none; }                      /* 휴대폰은 
   #screen-game .info-col { display: none; }
   #screen-game .touch-pause { right: 6px; top: 8px; width: 40px; height: 40px; }
 }
+
+/* ============================================================ 등급 모양 (2026-12 개편)
+   작은 등급 표시: 새 등급 AA(정확도 95%, 예전 S 자리) — A(초록)와 S(금색) 사이 색 */
+.rank-AA { color: #7cc4ff; }
+/* 작은 등급 글자색은 배지 그림 색에 맞춤: AA 파랑(강철) · B 구리색 (A 청록·C 보라·D 회색은 원래 색 그대로) */
+.rank-B { color: #e89a64; }
+html[data-tone="light"] .rank-AA, html[data-theme] .detail-col .rank-AA { color: #2f7fc4; }
+html[data-tone="light"] .rank-B, html[data-theme] .detail-col .rank-B { color: #b5642e; }
+html[data-tone="dark"] .detail-col .rank-AA { color: #7cc4ff; }
+html[data-tone="dark"] .detail-col .rank-B { color: #e89a64; }
+
+/* 작은 등급 표시(곡 목록·순위표·프로필 등): SS·SSS 는 금속 그라데이션 글자로 — 색은 바탕(밝은 테마·밝은 곡 카드)에 따라 --rk-* 로 바꿈
+   글자 채움을 -webkit-text-fill-color 로 비워서, 테마별로 정해 둔 color 규칙과 상관없이 그라데이션이 보이게 함 */
+:root { --rk-ss: linear-gradient(180deg, #fff0a3 12%, #ffb21f 52%, #ff6f14 94%); --rk-sss: linear-gradient(180deg, #ffffff 10%, #fff3cf 45%, #ecc97a 95%); --rk-sss-glow: drop-shadow(0 0 5px rgba(255, 236, 170, .7));
+  --rk-max: linear-gradient(100deg, #ff6bd5, #ffd45e 35%, #5effc8 65%, #6bb8ff); }
+html[data-tone="light"], html[data-theme] .detail-col { --rk-ss: linear-gradient(180deg, #f2aa00 10%, #ea7a00 55%, #c54a00 95%); --rk-sss: linear-gradient(180deg, #c9a13a 8%, #a67c18 55%, #7d5a0c 95%); --rk-sss-glow: none;
+  --rk-max: linear-gradient(100deg, #e23aa4, #e08a00 35%, #0fa678 65%, #2f7fe0); }
+html[data-tone="dark"] .detail-col { --rk-ss: linear-gradient(180deg, #fff0a3 12%, #ffb21f 52%, #ff6f14 94%); --rk-sss: linear-gradient(180deg, #ffffff 10%, #fff3cf 45%, #ecc97a 95%); --rk-sss-glow: drop-shadow(0 0 5px rgba(255, 236, 170, .7));
+  --rk-max: linear-gradient(100deg, #ff6bd5, #ffd45e 35%, #5effc8 65%, #6bb8ff); }
+.rank-MAX { background-image: var(--rk-max); }      /* 밝은 바탕에서는 무지개색을 진하게 (예전에는 흐려서 잘 안 보였음) */
+.rank-SS, .rank-SSS { -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none; }
+/* 기울인 글씨(곡 목록 칸·RANK UP 상자)는 마지막 글자 끝이 글자 칸 밖으로 나가서 색이 잘리므로, 칠하는 칸만 오른쪽으로 조금 넓힘 (자리는 그대로) */
+.dslot .rk.rank-SS, .dslot .rk.rank-SSS, .dslot .rk.rank-MAX, .r-rankup .rank-SS, .r-rankup .rank-SSS, .r-rankup .rank-MAX { padding-right: .12em; margin-right: -.12em; }
+.r-rankup span.rank-SS, .r-rankup span.rank-SSS, .r-rankup span.rank-MAX { margin-right: calc(2px - .12em); }
+.rank-SS { background-image: var(--rk-ss); }
+.rank-SSS { background-image: var(--rk-sss); filter: var(--rk-sss-glow); }
+/* 한 해 돌아보기의 등급 알약: 알약 바탕은 그대로 두고 글자는 단색 (MAX 글자가 알약 바탕에 묻히던 것도 함께) */
+html .w-rk.rank-SS, html .w-rk.rank-SSS, html .w-rk.rank-MAX { background: rgba(255, 255, 255, .1); -webkit-background-clip: border-box; background-clip: border-box; -webkit-text-fill-color: currentColor; filter: none; }
+html .w-rk.rank-MAX { color: #ffb8ec; }
+/* 고른 줄처럼 글자색을 통째로 바꾸는 곳에서는 그 색 그대로 */
+html[data-theme] .row.sel .dslot .rk.rank-SS, html[data-theme] .row.sel .dslot .rk.rank-SSS { background-image: none; -webkit-text-fill-color: currentColor; filter: none; }
+
+/* 결과 화면의 큰 등급: 배지 그림(.rr-badge) + 뒤의 빛살 + 퍼지는 고리 + 반짝이 — 등급이 높을수록 화려하게
+   (.rr-txt 는 배지 그림을 못 받았을 때만 보이는 글자 등급)
+   색은 --rr-* 로 등급마다 정함. #rRank 로 묶어서 테마별 등급 글자색 규칙보다 항상 우선 */
+#rRank { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 1.18em; text-shadow: none; filter: none; background: none; color: inherit; -webkit-text-fill-color: currentColor;
+  --rr-fill: linear-gradient(180deg, #c3cade, #7b8399); --rr-edge: rgba(0, 0, 0, .38); --rr-glow: transparent; --rr-glow-r: 16px;
+  --rr-ray: transparent; --rr-ray-o: 0; --rr-shine: 1.5s; --rr-shine-n: 1; }
+#rRank .rr-txt { position: relative; z-index: 2; display: inline-block; padding: 0 .14em; line-height: 1.05; background: var(--rr-fill); background-size: var(--rr-fill-size, 100% 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 .018em 0 var(--rr-edge)) drop-shadow(0 0 var(--rr-glow-r) var(--rr-glow));
+  animation: rrIn .6s cubic-bezier(.2, 1.5, .4, 1) both; }
+#rRank .rr-txt::after { content: attr(data-t); position: absolute; inset: 0; padding: inherit;      /* 글자 위를 훑고 지나가는 빛 */
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .95) 50%, transparent 60%) no-repeat; background-size: 280% 100%; background-position: 135% 0;
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; pointer-events: none;
+  animation: rrShine var(--rr-shine) ease-in-out .55s var(--rr-shine-n) both; }
+/* 배지 그림: 그림이 준비되면(rr-on) 튀어나오듯 등장, 그 위로 빛이 한 번 훑고 지나감(높은 등급은 계속) */
+#rRank .rr-badge { position: relative; z-index: 2; display: block; width: 1.7em; aspect-ratio: 344 / 300; margin: -.05em 0; opacity: 0; }
+#rRank.rr-on .rr-badge { animation: rrIn .6s cubic-bezier(.2, 1.5, .4, 1) both; }
+#rRank .rr-badge::before { content: ''; position: absolute; z-index: -1; inset: 6%; border-radius: 50%; background: radial-gradient(closest-side, var(--rr-glow), transparent 78%); }
+#rRank .rr-img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+#rRank .rr-shine { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, .8) 50%, transparent 60%) no-repeat; background-size: 280% 100%; background-position: 135% 0;
+  -webkit-mask: var(--m) center / 100% 100% no-repeat; mask: var(--m) center / 100% 100% no-repeat; }
+#rRank.rr-on .rr-shine { opacity: 1; animation: rrShine var(--rr-shine) ease-in-out .55s var(--rr-shine-n) both; }
+#rRank .rr-txt { display: none; }
+#rRank.rr-noimg .rr-txt { display: inline-block; }
+#rRank.rr-noimg .rr-badge { display: none; }
+@keyframes rrGlow { 0%, 100% { opacity: .55; transform: scale(.94); } 50% { opacity: 1; transform: scale(1.08); } }
+#rRank .rr-rays { position: absolute; z-index: 0; left: 50%; top: 50%; width: 2.05em; height: 2.05em; margin: -1.025em 0 0 -1.025em; border-radius: 50%; opacity: var(--rr-ray-o); pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, var(--rr-ray) 0 5deg, transparent 5deg 15deg);
+  -webkit-mask-image: radial-gradient(closest-side, #000 18%, rgba(0, 0, 0, .55) 45%, transparent 78%); mask-image: radial-gradient(closest-side, #000 18%, rgba(0, 0, 0, .55) 45%, transparent 78%);
+  animation: rrSpin 28s linear infinite, rrFade .9s ease-out both; }
+#rRank .rr-ring { position: absolute; z-index: 1; left: 50%; top: 50%; width: 1.3em; height: 1.3em; margin: -.65em 0 0 -.65em; border-radius: 50%; border: .03em solid var(--rr-glow); opacity: 0; pointer-events: none; }
+#rRank .rr-sp { position: absolute; z-index: 3; width: .2em; height: .2em; margin: -.1em 0 0 -.1em; background: var(--rr-spark, #fff); pointer-events: none; opacity: 0;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); transform: scale(var(--s, 1)); animation: rrTwinkle 1.9s ease-in-out infinite; filter: drop-shadow(0 0 .04em #fff); }
+@keyframes rrIn { 0% { transform: scale(2.3); opacity: 0; } 55% { opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes rrShine { 0% { background-position: 135% 0; } 55%, 100% { background-position: -35% 0; } }
+@keyframes rrSpin { to { transform: rotate(360deg); } }
+@keyframes rrFade { from { opacity: 0; } }
+@keyframes rrRing { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.75); opacity: 0; } }
+@keyframes rrTwinkle { 0%, 100% { opacity: 0; transform: scale(calc(var(--s, 1) * .3)) rotate(0deg); } 50% { opacity: 1; transform: scale(var(--s, 1)) rotate(45deg); } }
+@keyframes rrFlow { to { background-position: 200% 0; } }
+@keyframes rrPulse { 0%, 100% { filter: drop-shadow(0 .018em 0 var(--rr-edge)) drop-shadow(0 0 var(--rr-glow-r) var(--rr-glow)); } 50% { filter: drop-shadow(0 .018em 0 var(--rr-edge)) drop-shadow(0 0 calc(var(--rr-glow-r) * 1.7) var(--rr-glow)); } }
+
+/* 세 글자 등급은 글자를 조금 줄여서 왼쪽 칸(250px) 안에 들어오게 */
+#rRank.rank-SSS .rr-txt { font-size: .86em; }
+#rRank.rank-MAX .rr-txt { font-size: .78em; }
+#rRank.rank-C { --rr-fill: linear-gradient(180deg, #ecdfff 6%, #b592ff 48%, #6f43dc 95%); --rr-glow: rgba(165, 123, 255, .42); }
+#rRank.rank-B { --rr-fill: linear-gradient(180deg, #ffe9d6 6%, #f0a878 48%, #b5642e 95%); --rr-glow: rgba(240, 150, 90, .4); }
+#rRank.rank-A { --rr-fill: linear-gradient(180deg, #e8fff0 6%, #57ffad 48%, #0fae66 95%); --rr-glow: rgba(77, 255, 166, .45); }
+#rRank.rank-AA { --rr-fill: linear-gradient(180deg, #f2fbff 5%, #9fd8ff 36%, #4f9fe6 68%, #2a62b8 96%); --rr-glow: rgba(110, 180, 255, .5); --rr-glow-r: 20px; }
+#rRank.rank-AA .rr-ring { animation: rrRing .8s ease-out .15s both; }
+#rRank.rank-S { --rr-fill: linear-gradient(180deg, #fffce6 5%, #ffe680 30%, #ffbd24 58%, #c97a00 95%); --rr-glow: rgba(255, 200, 60, .66); --rr-glow-r: 24px; --rr-shine-n: 1;
+  --rr-ray: rgba(255, 214, 110, .55); --rr-ray-o: .5; --rr-spark: #fff3c2; }
+#rRank.rank-SS { --rr-fill: linear-gradient(180deg, #fffef2 4%, #ffec8f 24%, #ffb21f 50%, #ff6a00 80%, #b83600 98%); --rr-glow: rgba(255, 150, 40, .75); --rr-glow-r: 28px;
+  --rr-shine: 3.2s; --rr-shine-n: infinite; --rr-ray: rgba(255, 190, 90, .7); --rr-ray-o: .7; --rr-spark: #ffe9a8; }
+#rRank.rank-SSS { --rr-fill: linear-gradient(180deg, #ffffff 3%, #fff4b8 20%, #ffd448 42%, #ff9a3c 66%, #ff5fa2 94%); --rr-glow: rgba(255, 190, 90, .9); --rr-glow-r: 30px;
+  --rr-shine: 2.6s; --rr-shine-n: infinite; --rr-ray: rgba(255, 224, 150, .85); --rr-ray-o: .9; --rr-spark: #ffffff; }
+#rRank.rank-S .rr-ring, #rRank.rank-SS .rr-ring, #rRank.rank-SSS .rr-ring, #rRank.rank-MAX .rr-ring { animation: rrRing .9s ease-out .15s both; }
+#rRank.rank-SSS .rr-txt, #rRank.rank-MAX .rr-txt { animation: rrIn .6s cubic-bezier(.2, 1.5, .4, 1) both, rrPulse 2.4s ease-in-out .6s infinite; }
+#rRank.rank-SSS .rr-badge::before, #rRank.rank-MAX .rr-badge::before { animation: rrGlow 2.4s ease-in-out infinite; }      /* 최고 등급은 뒤의 빛이 숨 쉬듯 */
+#rRank.rank-SSS .rr-rays { width: 2.4em; height: 2.4em; margin: -1.2em 0 0 -1.2em; animation-duration: 20s, .9s; }
+#rRank.rank-MAX { --rr-fill: linear-gradient(100deg, #ff6bd5, #ffd45e 20%, #5effc8 40%, #6bb8ff 60%, #c58bff 80%, #ff6bd5); --rr-fill-size: 200% 100%; --rr-glow: rgba(255, 225, 170, .85); --rr-glow-r: 30px;
+  --rr-shine: 2.4s; --rr-shine-n: infinite; --rr-ray-o: .9; --rr-spark: #ffffff; }
+#rRank.rank-MAX .rr-txt { animation: rrIn .6s cubic-bezier(.2, 1.5, .4, 1) both, rrFlow 3.5s linear infinite, rrPulse 2.4s ease-in-out .6s infinite; }
+#rRank.rank-MAX .rr-rays { width: 2.4em; height: 2.4em; margin: -1.2em 0 0 -1.2em; animation-duration: 16s, .9s;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 107, 213, .75) 0 5deg, transparent 5deg 15deg, rgba(255, 212, 94, .75) 15deg 20deg, transparent 20deg 30deg, rgba(94, 255, 200, .75) 30deg 35deg, transparent 35deg 45deg, rgba(107, 184, 255, .75) 45deg 50deg, transparent 50deg 60deg); }
+/* 설정 '가볍게': 처음 나타나는 움직임만 남기고, 계속 도는 빛살·반짝임·빛 번짐은 멈춤 */
+#rRank.rr-still { --rr-shine-n: 1; }
+#rRank.rr-still .rr-txt { animation: rrIn .6s cubic-bezier(.2, 1.5, .4, 1) both; }
+#rRank.rr-still .rr-rays { animation: rrFade .9s ease-out both; }
+#rRank.rr-still .rr-sp { animation: none; opacity: .85; }
+#rRank.rr-still .rr-badge::before { animation: none; }
+/* 밝은 바탕 테마: 글자 색을 진하게 하고 가는 테두리로 또렷하게, 빛 번짐은 약하게 */
+html[data-tone="light"] #rRank { --rr-edge: rgba(60, 40, 10, .32); --rr-glow-r: 12px; }
+html[data-tone="light"] #rRank .rr-txt { -webkit-text-stroke: .012em rgba(60, 40, 10, .38); }
+html[data-tone="light"] #rRank.rank-D { --rr-fill: linear-gradient(180deg, #9aa2b8, #5b6379); }
+html[data-tone="light"] #rRank.rank-C { --rr-fill: linear-gradient(180deg, #b792ff 6%, #7a4be0 55%, #4a25a8 96%); }
+html[data-tone="light"] #rRank.rank-B { --rr-fill: linear-gradient(180deg, #e09a66 6%, #b5642e 55%, #7e3f17 96%); }
+html[data-tone="light"] #rRank.rank-A { --rr-fill: linear-gradient(180deg, #3fd68c 6%, #12a35f 55%, #06703f 96%); }
+html[data-tone="light"] #rRank.rank-AA { --rr-fill: linear-gradient(180deg, #6fb8f5 5%, #2f7fc4 50%, #1c4f8f 96%); }
+html[data-tone="light"] #rRank .rr-img { filter: drop-shadow(0 .015em .03em rgba(40, 30, 10, .4)); }      /* 밝은 바탕에서 옅은 배지(SSS)가 묻히지 않게 */
+html[data-tone="light"] #rRank .rr-badge::before { opacity: .6; }
+html[data-tone="light"] #rRank.rank-S { --rr-fill: linear-gradient(180deg, #ffd84a 5%, #f0a000 50%, #a05e00 96%); --rr-ray: rgba(224, 150, 0, .5); }
+html[data-tone="light"] #rRank.rank-SS { --rr-fill: linear-gradient(180deg, #ffd24a 4%, #ff9a10 45%, #e25200 78%, #9c2c00 98%); --rr-ray: rgba(240, 130, 0, .55); }
+html[data-tone="light"] #rRank.rank-SSS { --rr-fill: linear-gradient(180deg, #ffe066 4%, #ffb21f 36%, #ff7a2e 66%, #e83f8c 96%); --rr-ray: rgba(245, 150, 30, .6); }
+html[data-tone="light"] #rRank .rr-sp { background: #ffb21f; filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  #rRank .rr-txt, #rRank .rr-txt::after, #rRank .rr-rays, #rRank .rr-ring, #rRank .rr-sp, #rRank .rr-badge::before, #rRank .rr-shine { animation: none !important; }
+  #rRank.rr-on .rr-badge { animation: none !important; opacity: 1; }
+  #rRank .rr-sp { opacity: .8; }
+}
+/* 폰: 세 글자 등급 옆에 RANK UP 상자·캐릭터가 한 줄에 다 안 들어가면 아래 줄로 내림 (예전에는 칸이 밀려 오른쪽 숫자가 잘렸음) */
+@media (max-width: 820px) {
+  .r-top { grid-template-columns: minmax(0, 1fr); }
+  .r-left { flex-wrap: wrap; row-gap: 6px; }
+  #rRank .rr-badge { width: 2em; }
+}

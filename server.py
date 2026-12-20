@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import mimetypes
+import posixpath
 import os
 import random
 import re
@@ -606,7 +607,7 @@ def pstats_save(name, prof):
         write_json_atomic(PSTATS_FILE, d)
 
 
-RANK_LIST = ["D", "C", "B", "A", "S", "SS", "SSS", "MAX"]
+RANK_LIST = ["D", "C", "B", "A", "AA", "S", "SS", "SSS", "MAX"]   # 2026-12 개편: SSS 99.7 · SS 99 · S 98 · AA 95(예전 S 자리)
 DIFF_LIST = ["easy", "normal", "hard", "extreme"]
 
 
@@ -616,8 +617,9 @@ def entry_rank(e):
         acc = float(e.get("acc"))
     except (TypeError, ValueError):
         return e.get("rank") if e.get("rank") in RANK_LIST else "D"
-    k = ("MAX" if acc >= 100 else "SSS" if acc >= 99 else "SS" if acc >= 98 else "S" if acc >= 95 else
-         "A" if acc >= 90 else "B" if acc >= 80 else "C" if acc >= 70 else "D")
+    a = float("%.2f" % acc)         # 화면에 보이는 소수 둘째 자리 그대로 (화면의 rankOf와 같은 값)
+    k = ("MAX" if acc >= 100 else "SSS" if a >= 99.7 else "SS" if a >= 99 else "S" if a >= 98 else "AA" if a >= 95 else
+         "A" if a >= 90 else "B" if a >= 80 else "C" if a >= 70 else "D")
     c = e.get("counts") if isinstance(e.get("counts"), dict) else {}
     if k == "MAX" and (c.get("great") or c.get("good") or c.get("miss")):
         k = "SSS"
@@ -857,8 +859,8 @@ MISSIONS = {
     "hard2": ("어려움 이상 2판 B 랭크 이상", 2, "b"),
     "combo300": ("한 판에 300 콤보", 1, "b"),
     "combo500": ("한 판에 500 콤보", 1, "b"),
-    "s3": ("S 랭크 이상 3번", 3, "b"),
-    "ss1": ("SS 랭크 이상 1번", 1, "b"),
+    "s3": ("AA 랭크 이상 3번", 3, "b"),      # 등급 개편 전의 'S 이상'과 같은 기준 (정확도 95%)
+    "ss1": ("S 랭크 이상 1번", 1, "b"),       # 등급 개편 전의 'SS 이상'과 같은 기준 (정확도 98%)
     "fc1": ("풀콤보 1번", 1, "b"),
     "ext1": ("극한 난이도 1판 끝까지", 1, "b"),
     "new1": ("안 해 본 곡 1곡 끝까지", 1, "c"),
@@ -911,7 +913,7 @@ def _mis_apply(m, info):
                 "plays3": 1, "perf800": info["perfect"], "ai2": int(info["ai"]),
                 "hard2": int(info["diff"] in ("hard", "extreme") and rk >= RANK_AT["B"]),
                 "combo300": int(info["maxCombo"] >= 300), "combo500": int(info["maxCombo"] >= 500),
-                "s3": int(rk >= RANK_AT["S"]), "ss1": int(rk >= RANK_AT["SS"]), "fc1": int(info["fc"]),
+                "s3": int(rk >= RANK_AT["AA"]), "ss1": int(rk >= RANK_AT["S"]), "fc1": int(info["fc"]),
                 "ext1": int(info["diff"] == "extreme"), "new1": int(info["newSong"]), "daily1": int(info["daily"]),
                 "multi1": int(info["multi"]), "ghost1": int(info["ghostWin"]),
             }.get(mid, 0)
@@ -1245,15 +1247,15 @@ def _evnow():
     return time.time() + TIME_SHIFT
 
 
-# 미션: (id, 종류, 글, 목표, 보상) — 종류: plays(끝까지 한 판) · s(S 이상) · multi(멀티) · fc(풀콤보) · sp(특별 노트 개수) · days(서로 다른 날)
+# 미션: (id, 종류, 글, 목표, 보상) — 종류: plays(끝까지 한 판) · s(AA 이상 = 정확도 95%, 등급 개편 전의 S) · multi(멀티) · fc(풀콤보) · sp(특별 노트 개수) · days(서로 다른 날)
 EVENTS = [
     {"id": "hw26", "name": "할로윈 이벤트", "short": "할로윈", "icon": "🎃", "theme": "hw", "start": _kst_ts(2026, 10, 25), "end": _kst_ts(2026, 11, 2),
      "cur": "🍬", "curName": "사탕", "conv": 2, "sp": "호박 노트", "words": ("f_spooky", "b_pumpkin"),       # 끝나면 남은 사탕 1개 = 2♪
-     "missions": [("plays10", "plays", "아무 곡이나 10판 끝까지", 10, 30), ("s5", "s", "S 랭크 이상 5번", 5, 40), ("multi3", "multi", "친구와 멀티 3판", 3, 50),
+     "missions": [("plays10", "plays", "아무 곡이나 10판 끝까지", 10, 30), ("s5", "s", "AA 랭크 이상 5번", 5, 40), ("multi3", "multi", "친구와 멀티 3판", 3, 50),
                   ("fc1", "fc", "풀콤보 1번", 1, 40), ("pk30", "sp", "호박 노트 30개 치기", 30, 30)]},
     {"id": "xm26", "name": "크리스마스 이벤트", "short": "크리스마스", "icon": "🎄", "theme": "xmas", "start": _kst_ts(2026, 12, 19), "end": _kst_ts(2026, 12, 29),
      "cur": "🎁", "curName": "선물상자", "conv": 2, "sp": "선물 노트", "words": ("f_twinkle", "b_rudolph"),
-     "missions": [("plays12", "plays", "아무 곡이나 12판 끝까지", 12, 30), ("s5", "s", "S 랭크 이상 5번", 5, 40), ("multi3", "multi", "친구와 멀티 3판", 3, 50),
+     "missions": [("plays12", "plays", "아무 곡이나 12판 끝까지", 12, 30), ("s5", "s", "AA 랭크 이상 5번", 5, 40), ("multi3", "multi", "친구와 멀티 3판", 3, 50),
                   ("fc1", "fc", "풀콤보 1번", 1, 40), ("gift30", "sp", "선물 노트 30개 치기", 30, 30), ("days3", "days", "서로 다른 3일에 플레이", 3, 40)]},
 ]
 EV_BY = {e["id"]: e for e in EVENTS}
@@ -1324,7 +1326,7 @@ def _ev_play(p, info, data, out):
         return
     e = _ev_of(p, ev)
     rk = RANK_AT.get(info["rank"], 0)
-    base = 5 + (3 if rk >= RANK_AT["S"] else 0) + (2 if info["fc"] else 0)
+    base = 5 + (3 if rk >= RANK_AT["AA"] else 0) + (2 if info["fc"] else 0)   # 정확도 95% 이상이면 +3 (등급 개편 전의 S)
     parts = []
     if info["multi"]:
         base *= 2
@@ -1349,7 +1351,7 @@ def _ev_play(p, info, data, out):
     for mid, kind, text, goal, rew in ev["missions"]:
         if mid in e["done"]:
             continue
-        inc = {"plays": 1, "s": int(rk >= RANK_AT["S"]), "multi": int(info["multi"]), "fc": int(info["fc"]), "sp": pk, "days": int(new_day)}.get(kind, 0)
+        inc = {"plays": 1, "s": int(rk >= RANK_AT["AA"]), "multi": int(info["multi"]), "fc": int(info["fc"]), "sp": pk, "days": int(new_day)}.get(kind, 0)
         e["prog"][mid] = int(e["prog"].get(mid, 0)) + inc
         if e["prog"][mid] >= goal:
             e["done"].append(mid)
@@ -4493,6 +4495,8 @@ def serve_static(path):
         ctype += "; charset=utf-8"
     if target.suffix == ".js":
         ctype = "text/javascript; charset=utf-8"
+    if target.suffix == ".webp":          # 파이썬 버전에 따라 webp를 모르는 경우가 있어서 직접 지정
+        ctype = "image/webp"
     return ctype, target.read_bytes()
 
 
@@ -4561,7 +4565,10 @@ async def handle_conn(reader, writer):
                 await write_response(writer, 200, r[0], r[1], {"Cache-Control": "public, max-age=31536000, immutable"})
             elif method in ("GET", "HEAD"):
                 ctype, data = serve_static(path)
-                await write_response(writer, 200, ctype, data)
+                # 등급 배지 그림은 잘 안 바뀌니 하루 동안 다시 받지 않게 (그림을 바꾸면 화면의 rankImgUrl 에서 v 숫자를 올림)
+                # '..' 이 섞인 주소로 다른 파일에 이 표시가 붙지 않게, 정리한 주소로 판단
+                is_rank = posixpath.normpath(path).startswith("/static/rank/")
+                await write_response(writer, 200, ctype, data, {"Cache-Control": "public, max-age=86400"} if is_rank else None)
             else:
                 raise HttpError(405, "Method not allowed")
         except HttpError as e:

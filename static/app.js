@@ -956,13 +956,35 @@ function renderBestDelta(prev, r, show) {
   dl.innerHTML = d > 0 ? `▲ +${d.toLocaleString()} <small>· 최고 기록 갱신! (이전 ${prev.score.toLocaleString()})</small>`
     : d === 0 ? '최고 기록과 같은 점수예요'
       : `최고 기록 ${prev.score.toLocaleString()}까지 <b>−${Math.abs(d).toLocaleString()}</b>`;
-  if (rankIdx(r.rank) > rankIdx(prev.rank) && rankIdx(prev.rank) >= 0) {
+  const pk = prev.rank;        // prevBestOf 가 서버·이 브라우저 기록 중 가장 좋은 등급을 지금 기준으로 이미 매겨 둠
+  if (rankIdx(r.rank) > rankIdx(pk) && rankIdx(pk) >= 0) {
     ru.className = 'r-rankup up';
-    ru.innerHTML = `<span class="rank-${esc(prev.rank)}">${esc(prev.rank)}</span><i>→</i><span class="rank-${esc(r.rank)}">${esc(r.rank)}</span><em>RANK UP</em>`;
-  } else if (rankIdx(prev.rank) >= 0) {
+    ru.innerHTML = `<span class="rank-${esc(pk)}">${esc(pk)}</span><i>→</i><span class="rank-${esc(r.rank)}">${esc(r.rank)}</span><em>RANK UP</em>`;
+  } else if (rankIdx(pk) >= 0) {
     ru.className = 'r-rankup';
-    ru.innerHTML = `최고 등급 <span class="rank-${esc(prev.rank)}">${esc(prev.rank)}</span>`;
+    ru.innerHTML = `최고 등급 <span class="rank-${esc(pk)}">${esc(pk)}</span>`;
   }
+}
+
+/* 결과 화면의 큰 등급: 배지 그림(static/rank/등급.webp) + 빛살·고리·반짝이 — 등급이 높을수록 화려하게 (모양은 style.css 의 #rRank)
+   그림을 못 받으면 글자로 그린 등급을 대신 보여 줌 */
+const RANK_SPARKS = { S: 2, SS: 4, SSS: 6, MAX: 8 };
+function setBigRank(el, rk) {
+  const k = RANKS.includes(rk) ? rk : 'D';
+  el.className = 'r-rank rank-' + k + (typeof perfOpt !== 'undefined' && perfOpt.lite ? ' rr-still' : '');     // 설정 '가볍게'면 계속 도는 움직임은 멈춤
+  let sp = '';
+  for (let i = 0, n = RANK_SPARKS[k] || 0; i < n; i++) {      // 배지 둘레에 고르게, 조금씩 어긋나게
+    const a = (i / n) * Math.PI * 2 + 0.6, rad = 40 + (i * 37) % 20;
+    sp += `<i class="rr-sp" style="left:${(50 + Math.cos(a) * rad * 0.95).toFixed(1)}%;top:${(50 + Math.sin(a) * rad * 0.8).toFixed(1)}%;animation-delay:${((i * 0.37) % 1.8).toFixed(2)}s;--s:${(0.6 + ((i * 53) % 7) / 10).toFixed(2)}"></i>`;
+  }
+  el.innerHTML = `<span class="rr-rays"></span><span class="rr-ring"></span>`
+    + `<span class="rr-badge"><img class="rr-img" alt="${esc(k)}" draggable="false"><span class="rr-shine" style="--m:url(${rankImgUrl(k)})"></span></span>`
+    + `<span class="rr-txt" data-t="${esc(k)}">${esc(k)}</span>${sp}`;
+  const img = el.querySelector('.rr-img');
+  img.onload = () => { if (img.isConnected) { el.classList.remove('rr-noimg'); el.classList.add('rr-on'); } };     // 그림이 준비되면 등장
+  img.onerror = () => { if (img.isConnected) el.classList.add('rr-noimg'); };      // 못 받으면 글자로
+  img.src = rankImgUrl(k);
+  setTimeout(() => { if (img.isConnected && !el.classList.contains('rr-on')) el.classList.add('rr-noimg'); }, 2500);   // 너무 늦으면 우선 글자로 (그림이 오면 그때 바뀜)
 }
 
 function showResult(g, r) {
@@ -974,8 +996,7 @@ function showResult(g, r) {
   renderStatDelta(prevBest, r, !isTest);
   const mods = (g.ai ? ' <span class="tag ai-tag">AI 채보</span>' : '') + (g.hl ? ' <span class="tag hl-tag">HIGHLIGHT</span>' : '') + (g.modNames.length ? ` <span class="warn">${g.modNames.join(' · ')}</span>` : '');
   $('#rSong').innerHTML = `${esc(g.song.title)} <span class="tag">${g.nl}KEY</span> ${DIFF_EN[g.diff]} ${starHtml(g.stars)}${mods}`;
-  $('#rRank').textContent = r.rank;
-  $('#rRank').className = 'r-rank rank-' + r.rank;
+  setBigRank($('#rRank'), r.rank);
   $('#rScore').textContent = r.score.toLocaleString();
   $('#rAcc').textContent = r.acc.toFixed(2) + '%';
   $('#rCombo').textContent = r.maxCombo;
@@ -1080,7 +1101,7 @@ let resultAvRaf = 0;
 function startResultAvatar(r) {
   cancelAnimationFrame(resultAvRaf);
   const stage = new AvatarStage($('#rAvatar'));
-  const good = !r.incomplete && rankIdx(r.rank) >= rankIdx('S');
+  const good = !r.incomplete && rankIdx(r.rank) >= rankIdx('AA');    // 정확도 95% 이상 (등급 개편 전의 S)
   const bad = r.incomplete || r.rank === 'C' || r.rank === 'D';
   const url = typeof aiIllustUrl === 'function' ? aiIllustUrl(settings.avatar) : '';   // AI 일러스트가 있으면 그걸 크게
   const il = $('#rIllust');
@@ -1160,7 +1181,7 @@ function renderMultiResults(m) {
   $('#rMultiList').innerHTML = m.results.map((r, i) =>
     `<li class="${r.id === net.id ? 'me' : ''}" data-pl="${esc(r.id)}"><span class="pos">${i + 1}</span><span class="n">${miniHtml(avOf(r.id) || r.avatar, 24)} ${typeof lvTag === 'function' ? lvTag(r.level) : ''}${r.title ? `<span class="${ptCls(r.title)}">${esc(r.title)}</span>` : ''}${nameDeco(r)}${r.diff ? ` <small class="ld"><span class="tag">${r.keys || 4}K</span> ${DIFF_EN[r.diff] || ''}</small>` : ''}</span>
       <span class="s">${(r.score || 0).toLocaleString()}</span><span class="a">${(r.acc || 0).toFixed(2)}%</span>
-      <span class="rk rank-${esc(r.rank || '')}">${r.incomplete ? '포기' : esc(r.rank || '')}</span></li>`).join('');
+      <span class="rk rank-${esc(rankShown(r) || '')}">${r.incomplete ? '포기' : esc(rankShown(r) || '')}</span></li>`).join('');
   paintMinis($('#rMultiList'));
   if (typeof growDuelResult === 'function') growDuelResult(m);
 }
@@ -1364,7 +1385,7 @@ function plStatsHtml(j, lv, ach) {
   if (ach && ach.n != null) chips.push(`<span class="pl-chip"><small>업적</small><b>🏆 ${ach.n}${ach.total ? `<i>/${ach.total}</i>` : ''}</b></span>`);
   chips.push(`<span class="pl-chip"><small>기록</small><b>${st.records || 0}<i>개</i></b></span>`);
   if (st.fc) chips.push(`<span class="pl-chip"><small>풀콤보</small><b>${st.fc}</b></span>`);
-  const rows = ['MAX', 'SSS', 'SS', 'S'].filter((k) => rk[k]).map((k) => `<span class="pl-rk"><span class="rk rank-${k}">${k}</span>×${rk[k]}</span>`).join('');
+  const rows = ['MAX', 'SSS', 'SS', 'S', 'AA'].filter((k) => rk[k]).map((k) => `<span class="pl-rk"><span class="rk rank-${k}">${k}</span>×${rk[k]}</span>`).join('');
   return `<div class="pl-chips">${chips.join('')}</div>${rows ? `<div class="pl-rks">${rows}</div>` : ''}`;
 }
 function plBadgesHtml(ids) {
@@ -1853,7 +1874,7 @@ net.on('results', (m) => {
     stopWatch();
     $('#wBoardHead').textContent = '최종 순위';
     $('#wNote').textContent = '판이 끝났어요! 이제 다음 판부터 같이 할 수 있어요. 준비를 눌러 주세요.';
-    $('#wBoard').innerHTML = m.results.map((r) => `<li data-pl="${esc(r.id)}"><span class="n">${miniHtml(r.avatar, 24)} ${esc(r.name)}</span><span class="s">${(r.score || 0).toLocaleString()}</span><span class="c">${r.incomplete ? '포기' : esc(r.rank || '')}</span></li>`).join('');
+    $('#wBoard').innerHTML = m.results.map((r) => `<li data-pl="${esc(r.id)}"><span class="n">${miniHtml(r.avatar, 24)} ${esc(r.name)}</span><span class="s">${(r.score || 0).toLocaleString()}</span><span class="c">${r.incomplete ? '포기' : esc(rankShown(r) || '')}</span></li>`).join('');
     paintMinis($('#wBoard'));
     if (!$('#watchDlg').open) toast('구경하던 판이 끝났어요. 이제 같이 할 수 있어요!', 3000);
     return;
