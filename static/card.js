@@ -2,7 +2,81 @@
 'use strict';
 
 const CARD_W = 1080, CARD_H = 1350;
-const RANK_COL = { SSS: '#ffe36b', SS: '#ffc83d', S: '#ffc83d', A: '#4dffa6', B: '#4de1ff', C: '#b98cff', D: '#ff5a72' };
+const RANK_COL = { MAX: '#ffd6f2', SSS: '#ffe9b0', SS: '#ff9628', S: '#ffc83d', AA: '#7cc4ff', A: '#4dffa6', B: '#e89a64', C: '#b98cff', D: '#8a93ab' };
+/* 등급 글자 색: 위→아래 그라데이션 (결과 화면의 큰 등급과 같은 색) */
+const RANK_FILL = {
+  D: ['#c3cade', '#7b8399'], C: ['#ecdfff', '#b592ff', '#6f43dc'], B: ['#ffe9d6', '#f0a878', '#b5642e'], A: ['#e8fff0', '#57ffad', '#0fae66'],
+  AA: ['#f2fbff', '#9fd8ff', '#4f9fe6', '#2a62b8'], S: ['#fffce6', '#ffe680', '#ffbd24', '#c97a00'],
+  SS: ['#fffef2', '#ffec8f', '#ffb21f', '#ff6a00', '#b83600'], SSS: ['#ffffff', '#fff4b8', '#ffd448', '#ff9a3c', '#ff5fa2'],
+};
+const RANK_RAINBOW = ['#ff6bd5', '#ffd45e', '#5effc8', '#6bb8ff', '#c58bff'];
+/* 등급 뒤 빛살(세기)과 반짝이 개수: S 이상만 */
+const RANK_FX = { S: [0.34, 4], SS: [0.5, 6], SSS: [0.66, 9], MAX: [0.6, 11] };
+
+/* 등급 뒤의 빛살 (S 이상) */
+function cardRankRays(ctx, rk, cx, cy) {
+  const fx = RANK_FX[rk];
+  if (!fx) return;
+  const R = rk === 'S' ? 270 : 320, n = 24, half = Math.PI / 80;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + 0.13, col = rk === 'MAX' ? RANK_RAINBOW[i % RANK_RAINBOW.length] : RANK_COL[rk];
+    const g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R);
+    g.addColorStop(0, cardRgba(col, fx[0])); g.addColorStop(0.5, cardRgba(col, fx[0] * 0.5)); g.addColorStop(1, cardRgba(col, 0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, R, a - half, a + half); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+/* 등급 둘레의 네 갈래 반짝이 (S 이상) — 위쪽 반원에만 (아래 점수 글자를 가리지 않게) */
+function cardRankSparks(ctx, rk, cx, cy, rx0, ry0) {
+  const fx = RANK_FX[rk];
+  if (!fx) return;
+  ctx.save();
+  ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(255,255,255,.9)'; ctx.shadowBlur = 10;
+  for (let i = 0; i < fx[1]; i++) {
+    const a = Math.PI * (0.94 + 1.12 * i / (fx[1] - 1)), rx = rx0 + (i * 37) % 40, ry = ry0 + (i * 53) % 40;
+    const px = cx + Math.cos(a) * rx, py = cy + Math.sin(a) * ry, s = 9 + (i * 7) % 9, t = s * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(px, py - s); ctx.lineTo(px + t, py - t); ctx.lineTo(px + s, py); ctx.lineTo(px + t, py + t);
+    ctx.lineTo(px, py + s); ctx.lineTo(px - t, py + t); ctx.lineTo(px - s, py); ctx.lineTo(px - t, py - t);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+}
+function cardRgba(c, a) { return `rgba(${parseInt(c.slice(1, 3), 16)},${parseInt(c.slice(3, 5), 16)},${parseInt(c.slice(5, 7), 16)},${a})`; }
+
+/* 카드의 큰 등급 (배지 그림): 빛살 → 배지 → 반짝이. 칸 344×300 그림을 361×315로 — 곡 정보 칩과 점수 사이에 들어가는 크기 */
+function drawCardBadge(ctx, img, rk) {
+  const w = 361, h = 315, x = 38, y = 384, cx = x + w / 2, cy = y + h / 2;
+  cardRankRays(ctx, rk, cx, cy);
+  ctx.drawImage(img, x, y, w, h);
+  cardRankSparks(ctx, rk, cx, cy, w * 0.46, h * 0.42);
+}
+
+/* 카드의 큰 등급 (글자 — 배지 그림을 못 받았을 때·중도 포기): 빛살 → 번지는 빛 → 그라데이션 글자 → 반짝이 */
+function drawCardRank(ctx, txt, rk, x, base) {
+  ctx.save();
+  let fs = 250;
+  ctx.font = `italic 900 ${fs}px Saira, sans-serif`;
+  let w = ctx.measureText(txt).width;
+  if (w > 490) { fs = Math.floor(fs * 490 / w); ctx.font = `italic 900 ${fs}px Saira, sans-serif`; w = ctx.measureText(txt).width; }   // 세 글자 등급이 캐릭터 그림을 덮지 않게
+  const cx = x + w / 2, cy = base - fs * 0.35, fx = RANK_FX[rk];
+  cardRankRays(ctx, rk, cx, cy);
+  let fill;
+  if (rk === 'MAX') {
+    fill = ctx.createLinearGradient(x, 0, x + w, 0);
+    RANK_RAINBOW.forEach((c, i) => fill.addColorStop(i / (RANK_RAINBOW.length - 1), c));
+  } else {
+    const st = RANK_FILL[rk] || ['#ffffff', '#c9cfe0'];
+    fill = ctx.createLinearGradient(0, base - fs * 0.72, 0, base + fs * 0.02);
+    st.forEach((c, i) => fill.addColorStop(i / (st.length - 1), c));
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillText(txt, x + 2, base + 6);                    // 아래쪽 어두운 테두리 (입체감)
+  ctx.shadowColor = cardRgba(RANK_COL[rk] || '#ffffff', fx ? 0.85 : 0.55); ctx.shadowBlur = fx ? 46 : 30;
+  ctx.fillStyle = fill; ctx.fillText(txt, x, base);
+  ctx.restore();
+  cardRankSparks(ctx, rk, cx, cy, w * 0.5 + 34, fs * 0.4 + 26);
+}
 const JUDGE_COL = { perfect: '#ffe45e', great: '#5effa1', good: '#5ec8ff', miss: '#ff5a6e' };
 
 function cardImg(src, cors) {
@@ -123,7 +197,7 @@ async function drawResultCard(g, r, withThumb = true) {
   if (!drew && a.ai && a.aiUse !== 'off') {       // 스티커 (등급에 따라 표정)
     const sk = await cardImg(`/avatars/${a.ai}_x.webp`, false);
     if (sk) {
-      const n = STK_EXPR.length, good = ['MAX', 'SSS', 'SS', 'S'].includes(rk), bad = r.incomplete || rk === 'C' || rk === 'D';
+      const n = STK_EXPR.length, good = ['MAX', 'SSS', 'SS', 'S', 'AA'].includes(rk), bad = r.incomplete || rk === 'C' || rk === 'D';
       const f = Math.max(0, STK_EXPR.indexOf(good ? 'cheer' : bad ? 'sad' : 'smile'));
       const fw = sk.width / n, s = Math.min(artW / fw, artH / sk.height);
       ctx.drawImage(sk, f * fw, 0, fw, sk.height, artX + (artW - fw * s) / 2, artY + artH - sk.height * s, fw * s, sk.height * s);
@@ -142,7 +216,7 @@ async function drawResultCard(g, r, withThumb = true) {
   if (!drew) {          // 직접 꾸민 도트
     try {
       const parts = Object.assign({}, a); delete parts.ai;
-      const good = ['MAX', 'SSS', 'SS', 'S'].includes(rk);
+      const good = ['MAX', 'SSS', 'SS', 'S', 'AA'].includes(rk);
       const sp = avatarSprite(parts, good ? { pose: 'up', eyes: 'happy', mouth: 'open' } : { pose: 'idle' });
       ctx.imageSmoothingEnabled = false;
       const s = Math.floor(Math.min(artW / AV_W, artH / AV_H));
@@ -152,16 +226,9 @@ async function drawResultCard(g, r, withThumb = true) {
   }
 
   // 왼쪽: 등급 · 점수 · 정확도 · 콤보
-  ctx.save();
-  ctx.font = 'italic 900 250px Saira, sans-serif';
-  if (rk === 'MAX') {
-    const rg = ctx.createLinearGradient(60, 0, 520, 0);
-    ['#ff6bd5', '#ffd45e', '#5effc8', '#6bb8ff'].forEach((col, i) => rg.addColorStop(i / 3, col));
-    ctx.fillStyle = rg;
-  } else ctx.fillStyle = RANK_COL[rk] || '#fff';
-  ctx.shadowColor = rk === 'MAX' ? 'rgba(255,180,255,.7)' : (RANK_COL[rk] || '#fff'); ctx.shadowBlur = 40;
-  ctx.fillText(r.incomplete ? '-' : rk, 50, 640);
-  ctx.restore();
+  const badge = !r.incomplete && RANKS.includes(rk) ? await cardImg(rankImgUrl(rk), false) : null;
+  if (badge) drawCardBadge(ctx, badge, rk);
+  else drawCardRank(ctx, r.incomplete ? '-' : rk, r.incomplete ? '' : rk, 50, 640);
   ctx.fillStyle = '#fff'; ctx.font = '800 96px Saira, sans-serif';
   ctx.fillText((r.score || 0).toLocaleString(), 60, 760);
   ctx.font = '700 34px "Noto Sans KR", sans-serif'; ctx.fillStyle = 'rgba(233,238,252,.7)';

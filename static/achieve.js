@@ -15,11 +15,11 @@ const ACH = [
   { id: 'ap1', cat: '시작', name: '퍼펙트', desc: '처음으로 ALL PERFECT' },
   { id: 'myav', cat: '시작', name: '나만의 캐릭터', desc: 'AI 캐릭터를 만들고 한 판' },
   // 등급
-  { id: 'ss', cat: '등급', name: 'SS 랭커', desc: 'SS 랭크 이상 (정확도 98%)' },
-  { id: 'sss', cat: '등급', name: 'SSS 랭커', desc: 'SSS 랭크 이상 (정확도 99%)' },
+  { id: 'ss', cat: '등급', name: 'SS 랭커', desc: 'SS 랭크 이상 (정확도 99%)' },
+  { id: 'sss', cat: '등급', name: 'SSS 랭커', desc: 'SSS 랭크 이상 (정확도 99.7%)' },
   { id: 'acc995', cat: '등급', name: '정밀 기계', desc: '정확도 99.5% 이상' },
   { id: 'maxhard', cat: '등급', name: '완벽한 어려움', desc: '어려움 이상에서 MAX (전부 PERFECT)' },
-  { id: 's10', cat: '등급', name: 'S 수집가', desc: 'S 랭크 이상 기록 10곡·난이도', goal: 10, stat: 'sRec' },
+  { id: 's10', cat: '등급', name: 'S 수집가', desc: 'S 랭크 이상(정확도 98%) 기록 10곡·난이도', goal: 10, stat: 'sRec' },
   { id: 'ss30', cat: '등급', name: '트로피 진열장', desc: 'SS 랭크 이상 기록 30곡·난이도', goal: 30, stat: 'ssRec' },
   // 콤보
   { id: 'combo300', cat: '콤보', name: '300 콤보', desc: '한 판에 300 콤보' },
@@ -74,7 +74,7 @@ const ACH = [
   { id: 'ghost10', cat: '도전', name: '나를 넘어서', desc: '고스트 대결 10번 승리', goal: 10, stat: 'ghost' },
   { id: 'mirror', cat: '도전', name: '거울 나라', desc: '미러를 켜고 풀콤보' },
   { id: 'random', cat: '도전', name: '운명에 맡겨', desc: '랜덤을 켜고 B 랭크 이상 클리어' },
-  { id: 'fasteye', cat: '도전', name: '매의 눈', desc: '노트 속도 8 이상으로 S 랭크 이상' },
+  { id: 'fasteye', cat: '도전', name: '매의 눈', desc: '노트 속도 8 이상으로 AA 랭크 이상' },
   { id: 'onbeat', cat: '도전', name: '정확한 박자', desc: '판정 오차 평균 ±5ms 안으로 B 이상 클리어 (노트 100개 이상)' },
   // 재미
   { id: 'owl', cat: '재미', name: '올빼미', desc: '새벽 2~5시에 한 판 끝까지' },
@@ -91,9 +91,9 @@ const ACH = [
   { id: 'lucky7', cat: '웃픈 순간', hide: true, hint: '7을 좋아하나요?', name: '럭키 세븐', desc: '점수 끝자리 7777, 또는 정확도 딱 77.77%', noMaster: true },
   { id: 'cinder', cat: '웃픈 순간', hide: true, hint: '종이 열두 번 울리면…', name: '신데렐라', desc: '밤 12시 정각부터 10분 안에 한 판 끝냄', noMaster: true },
   // 습관 (실력 분석 기록으로)
-  { id: 'hasty', cat: '습관', name: '성질 급한 손가락', desc: '평균 20ms 넘게 빨리 치는데도 S 랭크 이상 (노트 100개 이상)', noMaster: true },
-  { id: 'lazy', cat: '습관', name: '한 박자 늦게', desc: '평균 20ms 넘게 늦게 치는데도 S 랭크 이상 (노트 100개 이상)', noMaster: true },
-  { id: 'turtle', cat: '습관', name: '느긋하게', desc: '노트 속도 2 이하로 S 랭크 이상' },
+  { id: 'hasty', cat: '습관', name: '성질 급한 손가락', desc: '평균 20ms 넘게 빨리 치는데도 AA 랭크 이상 (노트 100개 이상)', noMaster: true },
+  { id: 'lazy', cat: '습관', name: '한 박자 늦게', desc: '평균 20ms 넘게 늦게 치는데도 AA 랭크 이상 (노트 100개 이상)', noMaster: true },
+  { id: 'turtle', cat: '습관', name: '느긋하게', desc: '노트 속도 2 이하로 AA 랭크 이상' },
   { id: 'sight', cat: '습관', name: '초견 천재', desc: '처음 치는 곡을 첫 판에 풀콤보 (보통 이상)' },
   // 친구 (서버 기록으로)
   { id: 'punch', cat: '친구', name: '동네북', desc: '기록 뺏김 알림 10번 받기', goal: 10, stat: 'beatenN', noMaster: true },
@@ -112,7 +112,7 @@ const ACH = [
   { id: 'L_endless', cat: '전설', tier: 'legend', name: '끝나지 않는 노래', desc: '한 판에 3000 콤보' },
   { id: 'L_max50', cat: '전설', tier: 'legend', name: '완벽 그 자체', desc: 'MAX 기록 50곡·난이도', goal: 50, stat: 'maxRec' },
   { id: 'L_ext20', cat: '전설', tier: 'legend', name: '극한의 지배자', desc: '극한 난이도 SSS 이상 기록 20곡', goal: 20, stat: 'extSSS' },
-  { id: 'L_conquer', cat: '전설', tier: 'legend', name: '정복자', desc: '모든 곡(10곡 이상)의 극한 난이도를 S 이상 (4키)', goal: () => Math.max(10, typeof songs !== 'undefined' ? songs.length : 10), stat: 'conquerN' },
+  { id: 'L_conquer', cat: '전설', tier: 'legend', name: '정복자', desc: '모든 곡(10곡 이상)의 극한 난이도를 AA 이상 (4키)', goal: () => Math.max(10, typeof songs !== 'undefined' ? songs.length : 10), stat: 'conquerN' },
   { id: 'L_monk', cat: '전설', tier: 'legend', name: '리듬 수도승', desc: '30일 연속 플레이', goal: 30, stat: 'streak' },
   { id: 'L_living', cat: '전설', tier: 'legend', name: '살아있는 전설', desc: '1000판 플레이', goal: 1000, stat: 'plays' },
   { id: 'L_thunder', cat: '전설', tier: 'legend', name: '천둥의 손', desc: 'PERFECT 누적 200,000개', goal: 200000, stat: 'perf' },
@@ -194,6 +194,7 @@ function achFromRecords() {
   const out = { sRec: 0, ssRec: 0, maxRec: 0, extSSS: 0, conquerN: 0, played: new Set(), allfour: false, sss: false, fchard: false, fcext: false, fc6: false };
   if (typeof songs === 'undefined' || typeof myRecord !== 'function') return out;
   const iS = RANKS.indexOf('S'), iSS = RANKS.indexOf('SS'), iSSS = RANKS.indexOf('SSS'), iMAX = RANKS.indexOf('MAX');
+  const iAA = RANKS.indexOf('AA');     // 예전 S 기준(95%) — '정복자'는 난이도를 그대로 두려고 이 기준
   for (const s of songs) {
     let cleared = 0;
     for (const nl of [4, 6]) {
@@ -207,7 +208,7 @@ function achFromRecords() {
         if (k >= iSSS) out.sss = true;
         if (k >= iMAX) out.maxRec++;
         if (k >= iSSS && d === 'extreme') out.extSSS++;
-        if (k >= iS && d === 'extreme' && nl === 4) out.conquerN++;
+        if (k >= iAA && d === 'extreme' && nl === 4) out.conquerN++;
         if (r.fc && (d === 'hard' || d === 'extreme')) out.fchard = true;
         if (r.fc && d === 'extreme') out.fcext = true;
         if (r.fc && nl === 6) out.fc6 = true;
@@ -333,7 +334,7 @@ function achieveOnResult(g, r) {
   if (g.ghostWin) ids.push('ghostwin');
   if (fc && mods.includes('MIRROR')) ids.push('mirror');
   if (clear && mods.includes('RANDOM')) ids.push('random');
-  if (done && rk >= RANKS.indexOf('S') && (settings.speed || 0) >= 8) ids.push('fasteye');
+  if (done && rk >= RANKS.indexOf('AA') && (settings.speed || 0) >= 8) ids.push('fasteye');
   const off = g.offsets || [];
   if (clear && off.length >= 100 && Math.abs(off.reduce((a, b) => a + b, 0) / off.length) <= 0.005) ids.push('onbeat');
   if (done && c.miss === 1) ids.push('onemiss');
@@ -365,7 +366,7 @@ function achieveOnResult(g, r) {
   if (done && ((r.score || 0) % 10000 === 7777 || Math.round((r.acc || 0) * 100) === 7777)) ids.push('lucky7');
   if (done && h === 0 && new Date().getMinutes() < 10) ids.push('cinder');
   // 습관
-  const sA = RANKS.indexOf('S');
+  const sA = RANKS.indexOf('AA');      // 예전 S 기준(95%) 그대로
   const dt = r.ana && r.ana.dt;
   if (done && rk >= sA && dt && dt[2] >= 100 && dt[0] <= -20) ids.push('hasty');
   if (done && rk >= sA && dt && dt[2] >= 100 && dt[0] >= 20) ids.push('lazy');

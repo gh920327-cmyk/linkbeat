@@ -46,7 +46,7 @@ function wrapSlides(d) {
     <p class="w-sub"><b>${top[0].n}</b>번이나 쳤어요 💗</p>
     <ol class="w-list">${top.slice(1).map((s, i) => `<li><span class="w-r">${i + 2}</span>${thumb(s.id)}<span class="w-t">${esc(s.title)}</span><span class="w-c">${s.n}번</span></li>`).join('')}</ol>`
     : '<div class="w-kicker">가장 많이 친 곡</div><h3 class="w-song">아직 기록이 없어요</h3><p class="w-sub">한 곡 끝까지 쳐 보세요!</p>');
-  const rk = ['MAX', 'SSS', 'SS', 'S'].map((k) => ranks[k] ? `<span class="w-rk rank-${k}">${k} <b>${ranks[k]}</b></span>` : '').join('');
+  const rk = ['MAX', 'SSS', 'SS', 'S', 'AA'].map((k) => ranks[k] ? `<span class="w-rk rank-${k}">${k} <b>${ranks[k]}</b></span>` : '').join('');
   S.push(`<div class="w-kicker">최고의 순간</div><div class="w-grid">
     <div><small>최고 콤보</small>${big(d.maxCombo)}</div><div><small>풀콤보</small>${big(d.fc, '번')}</div>
     <div><small>ALL PERFECT</small>${big(d.ap, '번')}</div><div><small>PERFECT</small>${big(d.perfect)}</div></div>

@@ -787,7 +787,8 @@ function setBest(id, diff, nl, r, hl = false, ai = false) {
   }
   return false;
 }
-/* 등급 (정확도): MAX 100%(전부 PERFECT) · SSS 99% · SS 98% · S 95% · A 90% · B 80% · C 70% · D */
+/* 등급 (정확도): MAX 100%(전부 PERFECT) · SSS 99.7% · SS 99% · S 98% · AA 95% · A 90% · B 80% · C 70% · D
+   (2026-12 개편: 예전엔 SSS 99 · SS 98 · S 95 — 예전 S 자리(95~98%)가 AA. 기록의 등급은 저장된 정확도로 매번 다시 매김) */
 /* 서버에 보내는 내 정보 (이름·캐릭터·칭호·Lv·업적 요약) — 여러 곳에서 같은 모양으로 */
 function helloMsg() {
   const m = { type: 'hello', name: settings.nick || '', avatar: settings.avatar, title: typeof achTitle === 'function' ? achTitle() : '',
@@ -806,16 +807,25 @@ function nameDeco(p, name = p && p.name) {
   const ic = d.icon && ICON_EMOJI[d.icon] ? `<span class="nm-ico">${ICON_EMOJI[d.icon]}</span>` : '';
   return `${md}${ic}<span class="nm${d.nc ? ' ' + esc(d.nc) : ''}">${esc(name || '')}</span>`;
 }
-const RANKS = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS', 'MAX'];
+const RANKS = ['D', 'C', 'B', 'A', 'AA', 'S', 'SS', 'SSS', 'MAX'];
+/* 등급 배지 그림 (결과 화면의 큰 등급 · 결과 카드) — 서버가 하루 동안 다시 받지 않게 해 두므로, 그림을 바꾸면 v 숫자를 올림 */
+function rankImgUrl(k) { return `/static/rank/${k}.webp?v=1`; }
 function rankOf(acc) {
   if (acc >= 100) return 'MAX';
-  if (acc >= 99) return 'SSS';
-  if (acc >= 98) return 'SS';
-  if (acc >= 95) return 'S';
-  if (acc >= 90) return 'A';
-  if (acc >= 80) return 'B';
-  if (acc >= 70) return 'C';
+  const a = +(+acc).toFixed(2);            // 화면에 보이는 소수 둘째 자리 그대로 (99.70%로 보이면 SSS, 99.69%로 보이면 SS)
+  if (a >= 99.7) return 'SSS';
+  if (a >= 99) return 'SS';
+  if (a >= 98) return 'S';
+  if (a >= 95) return 'AA';
+  if (a >= 90) return 'A';
+  if (a >= 80) return 'B';
+  if (a >= 70) return 'C';
   return 'D';
+}
+/* 남이 보낸 결과(멀티)의 등급: 정확도로 지금 기준 등급을 다시 매김 — 아직 새로고침을 안 한 친구가 예전 기준 글자를 보내도 같게 보이게 */
+function rankShown(r) {
+  const k = rankFor(r);
+  return k === 'MAX' && r && r.rank && r.rank !== 'MAX' ? 'SSS' : k;   // 반올림으로 100%가 된 경우 (보낸 쪽은 MAX가 아니라고 알고 있음)
 }
 /* 저장된 기록의 등급: 정확도가 있으면 지금 기준으로 다시 (SSS·MAX가 생기기 전 기록도) — MAX는 판정 개수로도 확인 */
 function rankFor(r) {
