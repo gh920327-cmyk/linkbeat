@@ -2391,6 +2391,8 @@ html[data-tone="light"] #rRank .rr-sp { background: #ffb21f; filter: none; }
 .ps-t b, .ps-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ps-t b { font-size: 14px; }
 .ps-t small { font-size: 11px; color: var(--muted); }
+.ps-s { display: flex; align-items: center; gap: 8px; }
+.ps-s .ai-tag { font-size: 10px; white-space: nowrap; }
 .ps-r { text-align: right; font-family: var(--head); font-weight: 800; font-size: 13px; white-space: nowrap; }
 .ps-r em { font-style: normal; font-size: 10px; color: var(--gold); }
 .ps-list li.now .ps-r { color: var(--cyan); font-size: 12px; }
@@ -2523,7 +2525,7 @@ html .pk-range input[type="range"], html[data-theme] .pk-range input[type="range
   .pm-t b { font-size: 18px; }
   .pl-sw { flex-direction: row; width: 100%; justify-content: space-between; }
   .pc-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ps-list li { grid-template-columns: 18px minmax(0, 1fr) auto 66px; gap: 8px; }
+  .ps-list li { grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 8px; }
   .ps-list img { display: none; }
   .pr-list li { grid-template-columns: 26px 32px minmax(0, 1fr) 92px; }
   .pr-list .pl-tier { width: 32px; }
