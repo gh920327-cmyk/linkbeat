@@ -851,15 +851,17 @@ async function startSolo(id, diff, nl = 4, customNotes = null, practice = null, 
   const notes = customNotes || (useAi ? aiChartOf(song, diff, nl) : chartOf(song, diff, nl));
   if (!notes.length) { toast('이 난이도에는 노트가 없어요.'); return; }
   pendingResults = null;
-  const g = new Game({ song, diff, keys: nl, notes, onExit: backFromGame, practice });
+  const g = new Game({ song, diff, keys: nl, notes, onExit: opts.place ? () => placeExit(g) : backFromGame, practice, place: opts.place || null });
+  if (opts.place) opts.place.began = true;
   game = g;
-  if (!customNotes && (!practice || practice.hl)) g.ghost = ghostFor(id, diff, nl, !!(practice && practice.hl), useAi);
+  if (!customNotes && !opts.place && (!practice || practice.hl)) g.ghost = ghostFor(id, diff, nl, !!(practice && practice.hl), useAi);
   if (opts.ghost) g.ghost = opts.ghost;       // 도전장·복수전: 그 친구 기록과 대결
   if (opts.duel) g.duel = opts.duel;
   g.customNotes = customNotes;
   g.ai = useAi;
   g.firstPlay = !customNotes && !practice && !hasAnyRecord(songById(id));      // 초견 천재 업적
   setupGameScreen(g, false);
+  if (opts.place) placeHudStart(g); else if (typeof placeHudStop === 'function') placeHudStop();
   if (practice && !g.notes.length) { g.destroy(); toast('그 구간에는 노트가 없어요.'); backFromGame(); return; }
   try {
     await g.load();
@@ -1027,6 +1029,7 @@ function showResult(g, r) {
     if (pendingResults) renderMultiResults(pendingResults);
     else $('#rMultiList').innerHTML = '<li class="muted">다른 플레이어가 끝나길 기다리는 중...</li>';
   }
+  if (typeof placeResult === 'function') { try { placeResult(g, r); } catch (e) { console.warn('배치고사 표시 오류', e); } }
   showScreen('result');
   requestAnimationFrame(() => drawTiming(g.offsets));
   startResultAvatar(r);
@@ -1035,19 +1038,18 @@ function showResult(g, r) {
   if (!isTest && typeof achieveOnResult === 'function') { try { achieveOnResult(g, r); } catch (e) { console.warn('업적 확인 오류', e); } }
   if (typeof gainXp === 'function') { try { if (isTest) $('#rXp').classList.add('hidden'); else gainXp(g, r); } catch (e) { console.warn('경험치 오류', e); } }
   if (!isTest) {
-    api('/scores', {
-      method: 'POST',
-      body: { songId: g.song.id, diff: g.diff, keys: g.nl, name: settings.nick || '이름없음', ...r, hl: g.hl, ai: !!g.ai,
-        multi: !!g.multi, ghostWin: !!g.ghostWin, pumpkins: g.pumpkins || 0, ...(g.duel ? { duel: g.duel } : {}) },
-    }).then((res) => {
+    g.scoreBody = { pid: Math.random().toString(36).slice(2, 12) + Date.now().toString(36), songId: g.song.id, diff: g.diff, keys: g.nl, name: settings.nick || '이름없음', ...r, hl: g.hl, ai: !!g.ai,
+      multi: !!g.multi, ghostWin: !!g.ghostWin, pumpkins: g.pumpkins || 0, ...(g.duel ? { duel: g.duel } : {}), ...(g.place ? { place: { run: g.place.run, idx: g.place.idx } } : {}) };
+    api('/scores', { method: 'POST', body: g.scoreBody }).then((res) => {
       if (typeof growOnResult === 'function') { try { growOnResult(g, r, res); } catch (e) { console.warn('보상 표시 오류', e); } }
+      if (g.place && lastResult.g === g) placeResult(g, r, res);
       if (lastResult.g !== g || r.incomplete) return;
       const parts = [];
       if (res.newBest) parts.push('<b class="nb">NEW RECORD</b>');
       if (res.position) parts.push(`친구 순위 <b>${res.position}위</b> / ${res.total}명`);
       $('#rBest').innerHTML = parts.join(' · ') || $('#rBest').innerHTML;
       afterDailyPlay(g, r);
-    }).catch(() => { if (typeof growOnResult === 'function') growOnResult(g, r, null); });
+    }).catch(() => { if (typeof growOnResult === 'function') growOnResult(g, r, null); if (g.place && lastResult.g === g) placeResult(g, r, null); });
   }
 }
 
@@ -1385,6 +1387,7 @@ function plStatsHtml(j, lv, ach) {
   if (ach && ach.n != null) chips.push(`<span class="pl-chip"><small>업적</small><b>🏆 ${ach.n}${ach.total ? `<i>/${ach.total}</i>` : ''}</b></span>`);
   chips.push(`<span class="pl-chip"><small>기록</small><b>${st.records || 0}<i>개</i></b></span>`);
   if (st.fc) chips.push(`<span class="pl-chip"><small>풀콤보</small><b>${st.fc}</b></span>`);
+  if (typeof placeChipHtml === 'function') { const pc = placeChipHtml(j); if (pc) chips.push(pc); }
   const rows = ['MAX', 'SSS', 'SS', 'S', 'AA'].filter((k) => rk[k]).map((k) => `<span class="pl-rk"><span class="rk rank-${k}">${k}</span>×${rk[k]}</span>`).join('');
   return `<div class="pl-chips">${chips.join('')}</div>${rows ? `<div class="pl-rks">${rows}</div>` : ''}`;
 }
@@ -2211,7 +2214,10 @@ window.addEventListener('keydown', (e) => {
   if (currentScreen === 'editor' && editor && !isTyping(e)) { editor.keyDown(e); return; }
   if (currentScreen === 'result' && e.code === 'Enter' && !isTyping(e) && !document.querySelector('dialog[open]')) {
     e.preventDefault();
-    if (!e.repeat) $('#btnToLobby').click();
+    if (!e.repeat) {
+      if (lastResult && lastResult.g.place) { const nx = $('#btnPlNext'); if (!nx.classList.contains('hidden')) nx.click(); }     // 배치고사: 다음 곡
+      else $('#btnToLobby').click();
+    }
     return;
   }
   if (currentScreen === 'lobby' && !isTyping(e) && !document.querySelector('dialog[open]')) {
