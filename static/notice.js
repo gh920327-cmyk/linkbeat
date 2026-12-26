@@ -15,8 +15,10 @@ const NOTICE_GO = {
   ach: () => { const b = $('#btnAch'); if (b) b.click(); },
   shop: () => openShop('note_saturn'),
   settings: () => openSettings(),
+  place: () => openPlace(),
+  pick: () => { const b = $('#btnPick'); if (b) { b.scrollIntoView({ block: 'center' }); setTimeout(() => b.click(), 60); } },
 };
-const NOTICE_NEED = { event: 'openEvent', skill: 'openSkill', season: 'openSeason', beat: 'openSkin', note: 'openSkin', shop: 'openShop', ach: 'renderAchDlg', settings: 'openSettings' };
+const NOTICE_NEED = { event: 'openEvent', skill: 'openSkill', season: 'openSeason', beat: 'openSkin', note: 'openSkin', shop: 'openShop', ach: 'renderAchDlg', settings: 'openSettings', place: 'openPlace', pick: 'openPick' };
 function noticeSkinTo(sel) {
   openSkin();
   setTimeout(() => {

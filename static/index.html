@@ -192,6 +192,8 @@
       </div>
       <div class="list-head">
         <h2>곡 목록 <span id="songCount"></span></h2>
+        <button type="button" id="gbPlace" class="gb-place hidden" title="배치고사"></button>
+        <button type="button" id="btnPick" class="pk-btn" title="조건을 정해서 아무 곡이나 뽑기">🎲 뽑기</button>
         <select id="sortSel" title="정렬">
           <option value="new">최근 추가</option>
           <option value="title">제목순</option>
@@ -294,6 +296,7 @@
         <div id="gTitle" class="g-title"></div>
         <div id="gMeta" class="muted small"></div>
       </div>
+      <div class="panel place-panel" id="placePanel" aria-live="off"></div>
       <div class="panel spec hidden" id="specPanel">
         <h4>친구 화면 <span id="specCount" class="muted"></span></h4>
         <div id="specGrid" class="spec-grid"></div>
@@ -306,6 +309,7 @@
       <div class="muted small hint"><span id="gameHint"></span> <span id="offsetShow"></span></div>
     </div>
   </div>
+  <div id="placeChip" class="place-chip" aria-hidden="true"></div>
   <button id="btnTouchPause" class="touch-pause">❚❚</button>
 </section>
 
@@ -314,6 +318,7 @@
   <div class="result-wrap">
     <div class="result-main panel">
       <div id="rSong" class="r-song"></div>
+      <div id="rPlace" class="r-place hidden"></div>
       <div class="r-top">
         <div class="r-left">
           <div id="rRank" class="r-rank">S</div><div id="rRankUp" class="r-rankup hidden"></div>
@@ -346,6 +351,8 @@
       <div id="rReward" class="r-reward hidden"></div>
       <div id="rGhost" class="r-ghost center hidden"></div>
       <div class="r-buttons">
+        <button id="btnPlNext" type="button" class="primary hidden">다음 곡 ▶</button>
+        <button id="btnPlRetry" type="button" class="hidden" title="이번 시험에서 한 번만">🔁 이 곡 다시 치기 (1번 남음)</button>
         <button id="btnRetry" class="primary">다시 하기</button>
         <button id="btnResRank">순위표</button>
         <button id="btnCard" type="button" title="결과를 그림 한 장으로 저장·공유">📸 결과 카드</button>
@@ -681,6 +688,20 @@
 </dialog>
 
 <!-- 꾸미기 -->
+<dialog id="placeDlg" class="pl-dlg">
+  <div class="ss-head"><h3>🎓 배치고사 <span id="plSeason"></span></h3><span id="plLeft" class="muted small"></span>
+    <button type="button" id="plClose" class="ghost tm-x" aria-label="닫기">✕</button></div>
+  <div class="pl-top"><div id="plMe" class="pl-me"></div>
+    <div class="pl-sw"><div id="plKeys" class="seg"><button type="button" data-k="4">4키</button><button type="button" data-k="6">6키</button></div>
+      <div id="plTabs" class="seg"><button type="button" data-t="exam">시험</button><button type="button" data-t="rank">순위</button></div></div></div>
+  <div id="plBody" class="pl-body"></div>
+</dialog>
+
+<dialog id="placeEnd" class="place-end">
+  <div id="peBody"></div>
+  <div class="pe-btn"><button type="button" id="peOk" class="primary">확인</button><button type="button" id="peAgain">배치고사 창으로</button></div>
+</dialog>
+
 <dialog id="seasonDlg" class="ss-dlg">
   <div class="ss-head"><h3><span id="ssName">🎫 시즌 패스</span></h3><span id="ssLeft" class="muted small"></span>
     <button type="button" id="ssClose" class="ghost tm-x" aria-label="닫기">✕</button></div>
@@ -918,6 +939,19 @@
     <div class="tm-head"><b>🔔 알림</b><span class="muted">기록 뺏김 · 도전장 · 보상</span><button type="button" id="ntClose" class="ghost tm-x" aria-label="닫기">✕</button></div>
     <ul id="ntList" class="nt-list"></ul>
   </div>
+  <div id="pickMenu" class="on-menu pk-menu hidden" role="dialog" aria-label="조건 랜덤 선곡">
+    <div class="pk-head"><b>🎲 조건 랜덤 선곡</b><button type="button" id="pkClose" class="ghost tm-x" aria-label="닫기">✕</button></div>
+    <div class="pk-line"><span id="pkStar"></span></div>
+    <div id="pkRange" class="pk-range"><input id="pkLo" type="range" min="1" max="10" step="0.5" aria-label="가장 낮은 별점"><input id="pkHi" type="range" min="1" max="10" step="0.5" aria-label="가장 높은 별점"></div>
+    <div class="pk-opts">
+      <button type="button" class="pk-opt" data-k="any">모든 난이도에서</button><button type="button" class="pk-opt" data-k="unplayed">안 해 본 곡만</button>
+      <button type="button" class="pk-opt" data-k="fav">★ 즐겨찾기만</button><button type="button" class="pk-opt" data-k="noS">S 이상 받은 곡 빼기</button>
+      <button type="button" class="pk-opt" data-k="short">1분 30초보다 짧은 곡 빼기</button>
+    </div>
+    <div id="pkCount" class="pk-count small muted"></div>
+    <div id="pkSlot" class="pk-slot"><span class="muted small">뽑으면 여기에 나와요</span></div>
+    <div class="pk-act"><button type="button" id="pkGo" class="primary">뽑기</button><button type="button" id="pkPlay">뽑고 바로 시작</button></div>
+  </div>
   <div id="lgMenu" class="on-menu lg-menu hidden" role="dialog" aria-label="주간 리그">
     <div class="tm-head"><b>🏅 이번 주 리그</b><span class="muted" id="lgSum"></span><button type="button" id="lgClose" class="ghost tm-x" aria-label="닫기">✕</button></div>
     <ol id="lgList" class="lg-list"></ol>
@@ -968,6 +1002,8 @@
 <script src="/static/call.js"></script>
 <script src="/static/wrap.js"></script>
 <script src="/static/skill.js"></script>
+<script src="/static/place.js"></script>
+<script src="/static/pick.js"></script>
 <script src="/static/notice.js"></script>
 <script src="/static/mobile.js"></script>
 </body>

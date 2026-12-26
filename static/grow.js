@@ -101,6 +101,7 @@ function renderGrowAll() {
   renderGrowBar();
   renderEvent();
   if (typeof renderSeasonBar === 'function') renderSeasonBar();
+  if (typeof renderPlaceBar === 'function') renderPlaceBar();
   if (typeof renderSeasonDlg === 'function' && $('#seasonDlg').open) renderSeasonDlg();
   if (typeof renderMyTitle === 'function') renderMyTitle();       // 단어가 열리거나 닫히면 칭호도 다시
   if (typeof renderTitleMaker === 'function' && $('#achDlg').open) renderTitleMaker();

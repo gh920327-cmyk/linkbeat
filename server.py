@@ -1568,6 +1568,384 @@ def ana_public(acct, pr):
         return {"plays": list(p.get("ana", [])), "weeks": dict(p.get("anaW", {})), "now": int(time.time())}
 
 
+# ============================================================ 🎓 배치고사: 달마다 시험 곡 4개를 이어 치고, 평균 정확도로 티어를 받음
+#  - 시험 곡은 시즌(한국 시간 한 달)마다 한 번 골라 저장 — 시즌 동안 모두 같은 곡 (곡이 지워지면 그 자리만 다시 고름)
+#  - 과정(난이도)마다 받을 수 있는 티어 범위가 다름. 응시는 몇 번이든, 그 시즌의 가장 높은 티어가 남음
+#  - 한 번 볼 때 한 곡만 다시 칠 수 있음 (치다가 나가도 그 한 번을 씀)
+SCORE_SEEN = {}                          # 판 고유 번호 → 답 (최근 300판): 같은 판을 다시 보내면 보상·판수를 또 주지 않고 그때 답을 돌려줌
+PLACE_FILE = DATA / "placement.json"     # {"seasons": {시즌: {"4": [곡], "6": [곡]}}, "rec": {시즌: {계정: {...}}}, "run": {계정: 지금 보는 시험}}
+_PLACE = None
+PLACE_GRACE = 3 * 3600                   # 달이 바뀔 때 보던 시험은 이만큼 더 이어서 볼 수 있음 (원래 시즌 기록으로)
+PLACE_FIRST = (2027, 1)                  # 시즌 1 = 2027년 1월 (그 전에는 시즌 1을 미리 엶)
+PLACE_N = 4
+PLACE_TIERS = [f"{g} {n}" for g in ("아이언", "브론즈", "실버", "골드", "플래티넘", "다이아") for n in (3, 2, 1)] + ["마스터", "그랜드마스터", "레전드"]
+# 과정: (평균 정확도, 티어 번호) — 첫 줄 정확도 아래면 불합격
+PLACE_COURSES = {
+    "easy": [(60, 0), (75, 1), (85, 2), (92, 3), (96, 4), (98.5, 5)],
+    "normal": [(65, 1), (72, 2), (79, 3), (85, 4), (89.5, 5), (93, 6), (95.5, 7), (97.3, 8), (98.6, 9), (99.5, 10)],
+    "hard": [(65, 4), (72, 5), (78, 6), (83, 7), (87, 8), (90, 9), (92.3, 10), (94.2, 11), (95.7, 12), (97, 13), (98, 14), (98.8, 15), (99.5, 16)],
+    "extreme": [(65, 7), (71, 8), (76, 9), (80, 10), (83.5, 11), (86.5, 12), (89, 13), (91.2, 14), (93, 15), (94.6, 16), (96, 17), (97.3, 18), (98.5, 19), (99.3, 20)],
+}
+# 시즌에 처음 오른 티어 묶음마다 ♪ (건너뛴 아래 묶음도 함께)
+PLACE_PRIZE = [30, 50, 80, 120, 160, 220, 300, 400, 500]
+
+
+def place_group(tier):
+    """티어 번호 → 묶음 번호 (아이언 0 … 다이아 5, 마스터 6, 그랜드마스터 7, 레전드 8)"""
+    return tier // 3 if tier < 18 else tier - 12
+
+
+def place_tier(diff, avg):
+    """평균 정확도 → (티어 번호, 티어 안 점수 0~99). 불합격이면 (None, 0). 화면의 placeTier와 같은 계산"""
+    cuts = PLACE_COURSES[diff]
+    if avg < cuts[0][0]:
+        return None, 0
+    i = max(k for k, c in enumerate(cuts) if avg >= c[0])
+    lo = cuts[i][0]
+    hi = cuts[i + 1][0] if i + 1 < len(cuts) else 100.0
+    return cuts[i][1], min(99, int((avg - lo) / max(0.01, hi - lo) * 100 + 1e-6))
+
+
+def place_season(t=None):
+    t = _evnow() if t is None else t
+    g = time.gmtime(t + KST)
+    y, m = max((g.tm_year, g.tm_mon), PLACE_FIRST)
+    ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+    start = _kst_ts(y, m, 1)
+    n = (y - PLACE_FIRST[0]) * 12 + m - PLACE_FIRST[1] + 1
+    return {"id": f"{y}-{m:02d}", "n": n, "name": f"시즌 {n}", "month": f"{y}년 {m}월", "early": t < start, "age": int(t - start),
+            "endsIn": int(_kst_ts(ny, nm, 1) - t)}
+
+
+def _place_prev_id(sid):
+    y, m = int(sid[:4]), int(sid[5:])
+    return f"{y - 1}-12" if m == 1 else f"{y}-{m - 1:02d}"
+
+
+def _place_db():
+    """배치고사 자료 (메모리에 두고 바뀔 때만 저장) — FILE_LOCK 안에서"""
+    global _PLACE
+    if _PLACE is None:
+        d = read_json(PLACE_FILE, None)
+        if not isinstance(d, dict) and PLACE_FILE.exists():      # 망가진 파일은 덮어쓰지 않고 이름을 바꿔 보관
+            try:
+                PLACE_FILE.replace(PLACE_FILE.with_name(f"placement.bad-{int(time.time())}.json"))
+                log("배치고사 자료를 읽지 못해 따로 보관하고 새로 시작해요.")
+            except OSError as e:
+                log("망가진 배치고사 자료 보관 실패:", e)
+        d = d if isinstance(d, dict) else {}
+        for k in ("seasons", "rec", "run"):
+            if not isinstance(d.get(k), dict):
+                d[k] = {}
+        _PLACE = d
+    return _PLACE
+
+
+def _place_pool(keys):
+    """시험에 쓸 만한 곡: 네 난이도 채보가 다 있고, 별점이 난이도 순서대로 오르고, 그 난이도의 보통 별점에서 크게 벗어나지 않는 곡"""
+    import statistics
+    rows = []
+    for s in list_songs():
+        a = s.get("ai") if keys == 4 else None
+        use_ai = bool(a and a.get("rec") and all((a.get("counts") or {}).get(d) for d in DIFF_LIST))
+        cnt = a["counts"] if use_ai else (s.get("counts") if keys == 4 else s.get("counts6")) or {}
+        st = a["stars"] if use_ai else (s.get("stars") or {}).get(str(keys)) or {}
+        if not all(cnt.get(d) for d in DIFF_LIST):
+            continue
+        rows.append({"id": s["id"], "ai": use_ai, "artist": (s.get("artist") or s.get("channel") or "").strip().lower(), "dur": float(s.get("duration") or 0),
+                     "n": min(cnt.get(d, 0) for d in DIFF_LIST), "st": [float(st.get(d) or 0) for d in DIFF_LIST]})
+    if not rows:
+        return []
+    med = [statistics.median(r["st"][i] for r in rows) for i in range(4)]
+
+    def ok(r, lv):
+        if lv < 1 and not (80 <= r["dur"] <= 270 and r["n"] >= 80):
+            return False
+        if lv < 2 and not all(r["st"][i] < r["st"][i + 1] for i in range(3)):
+            return False
+        return lv >= 3 or all(abs(r["st"][i] - med[i]) <= 1.5 + lv for i in range(4))
+    for lv in range(4):                    # 곡이 적으면 조건을 차례로 풀어 줌
+        good = [r for r in rows if ok(r, lv)]
+        if len(good) >= PLACE_N * 2 or lv == 3:
+            return sorted(good, key=lambda r: (r["st"][2], r["id"]))
+    return []
+
+
+def _place_choose(keys, season, avoid=(), keep=None):
+    """'어려움' 별점 순으로 네 묶음에서 한 곡씩 (뒤로 갈수록 어려움). keep: 그대로 둘 곡 (자리 → 곡)"""
+    pool = _place_pool(keys)
+    if len(pool) < PLACE_N:
+        return []
+    rng = random.Random(f"linkbeat-place-{season}-{keys}-{len(keep or {})}")
+    out = [None] * PLACE_N
+    used, artists = set(), set()
+    for i, r in (keep or {}).items():
+        out[i] = r
+        used.add(r["id"])
+    for i in range(PLACE_N):
+        if out[i]:
+            continue
+        a, b = len(pool) * i // PLACE_N, len(pool) * (i + 1) // PLACE_N
+        part = [r for r in pool[a:b] if r["id"] not in used]
+        for f in (lambda r: r["id"] not in avoid and r["artist"] not in artists, lambda r: r["id"] not in avoid, lambda r: True):
+            c = [r for r in part if f(r)]
+            if c:
+                break
+        else:
+            c = [r for r in pool if r["id"] not in used]
+        r = rng.choice(c)
+        out[i] = {"id": r["id"], "ai": r["ai"]}
+        used.add(r["id"])
+        artists.add(r["artist"])
+    return out
+
+
+def _place_ok(r, keys):
+    """시험 곡의 채보가 그대로 있는지 (곡이 지워졌거나, 골라 둔 AI·기존 채보의 네 난이도가 없어지면 False)"""
+    if not song_path(r["id"]).exists():
+        return False
+    song = load_song(r["id"]) or {}
+    ch = ((song.get("ai") or {}).get("charts") if r["ai"] else song.get("charts") if keys == 4 else song.get("charts6")) or {}
+    return all(ch.get(d) for d in DIFF_LIST)
+
+
+def _place_songs(db, sn, keys):
+    """이번 시즌 시험 곡 (처음이면 골라서 저장, 지워진 곡 자리는 다시) — FILE_LOCK 안에서. (곡들, 바뀌었나)"""
+    S = db["seasons"].setdefault(sn["id"], {})
+    k = str(keys)
+    cur = S.get(k) or []
+    alive = {i: r for i, r in enumerate(cur[:PLACE_N]) if _place_ok(r, keys)}
+    if len(alive) == PLACE_N:
+        return cur, False
+    prev = {r["id"] for r in (db["seasons"].get(_place_prev_id(sn["id"])) or {}).get(k) or []}
+    new = _place_choose(keys, sn["id"], prev, alive)
+    if not new:
+        return [], False
+    S[k] = new
+    for old in sorted(db["seasons"])[:-24]:
+        db["seasons"].pop(old, None)
+        db["rec"].pop(old, None)
+    return new, True
+
+
+def _place_song_info(r, keys):
+    song = load_song(r["id"]) or {}
+    a = ai_summary(song) if r["ai"] else None
+    st = (a or {}).get("stars") if r["ai"] else (song_stars(song).get(str(keys)) or {})
+    return {"id": r["id"], "ai": r["ai"], "title": song.get("title", r["id"]), "artist": song_artist(song)[0] or song.get("channel", ""),
+            "duration": song.get("duration", 0), "stars": st or {}}
+
+
+def _place_run(db, acct, sn):
+    run = db["run"].get(acct)
+    if not isinstance(run, dict):
+        return None
+    if run.get("season") == sn["id"] or (0 <= sn["age"] < PLACE_GRACE and run.get("season") == _place_prev_id(sn["id"])):
+        return run
+    return None
+
+
+def _place_dead(run):
+    """치다가 나갔고 다시 치기도 없음 → 끝난 시험"""
+    return bool(run and run.get("live") and run.get("retry", 0) < 1)
+
+
+def _place_run_public(run):
+    if not run:
+        return None
+    return {k: run[k] for k in ("id", "keys", "diff", "songs", "res", "retry", "live")}
+
+
+def _place_best(rec):
+    """그 시즌 기록에서 키 모드 가운데 높은 쪽 → {keys, tier, pt, acc, diff}"""
+    c = [dict(rec[k], keys=int(k)) for k in ("4", "6") if isinstance((rec or {}).get(k), dict)]
+    return max(c, key=lambda r: (r["tier"], r["pt"])) if c else None
+
+
+def place_of(acct, db=None):
+    """프로필·로비에 보일 티어: 이번 시즌 → 없으면 지난 시즌 (old=True)"""
+    if not acct:
+        return None
+    db = db or _place_db()
+    sn = place_season()
+    for sid, old in ((sn["id"], False), (_place_prev_id(sn["id"]), True)):
+        b = _place_best((db["rec"].get(sid) or {}).get(acct))
+        if b:
+            return {"tier": b["tier"], "pt": b["pt"], "acc": b["acc"], "keys": b["keys"], "diff": b["diff"], "old": old}
+    return None
+
+
+def _place_of_safe(acct):
+    try:
+        return place_of(acct)
+    except Exception as e:
+        log("배치고사 티어 읽기 실패:", e)
+        return None
+
+
+def place_public(acct):
+    with FILE_LOCK:
+        db = _place_db()
+        sn = place_season()
+        P = _prog_all()
+        recs = db["rec"].get(sn["id"]) or {}
+        prevs = db["rec"].get(_place_prev_id(sn["id"])) or {}
+        out = {"season": sn, "tiers": PLACE_TIERS, "courses": PLACE_COURSES, "prize": PLACE_PRIZE, "n": PLACE_N, "keys": {},
+               "run": _place_run_public(_place_run(db, acct, sn)) if acct else None,
+               "got": ((P.get(acct) or {}).get("placeGot") or {}).get(sn["id"], []) if acct else []}
+        changed = False
+        for k in (4, 6):
+            songs, ch = _place_songs(db, sn, k)
+            changed = changed or ch
+            rows = sorted(((a, r[str(k)]) for a, r in recs.items() if isinstance(r.get(str(k)), dict)),
+                          key=lambda x: (-x[1]["tier"], -x[1]["pt"], -x[1]["acc"], x[1]["at"]))
+            top = [{"nick": (P.get(a) or {}).get("nick") or recs[a].get("nick", a), "me": a == acct, "deco": (P.get(a) or {}).get("deco", {}),
+                    "medal": medal_of(a), **{x: r[x] for x in ("tier", "pt", "acc", "diff")}} for a, r in rows[:50]]
+            mine = (recs.get(acct) or {}) if acct else {}
+            pv = (prevs.get(acct) or {}).get(str(k)) if acct else None
+            out["keys"][str(k)] = {"songs": [_place_song_info(r, k) for r in songs], "me": mine.get(str(k)), "rank": next((i + 1 for i, t in enumerate(top) if t["me"]), None),
+                                   "byDiff": (mine.get("by") or {}).get(str(k), {}), "tries": (mine.get("tries") or {}).get(str(k), 0),
+                                   "top": top, "total": len(rows), "prev": pv}
+        if changed:
+            write_json_atomic(PLACE_FILE, db)
+        return out
+
+
+def place_action(acct, pr, act, data):
+    with FILE_LOCK:
+        db = _place_db()
+        sn = place_season()
+        if act == "start":
+            keys = 6 if data.get("keys") in (6, "6") else 4
+            diff = data.get("diff")
+            if not isinstance(diff, str) or diff not in PLACE_COURSES:
+                raise HttpError(400, "과정을 골라 주세요.")
+            cur = _place_run(db, acct, sn)
+            if cur and not _place_dead(cur) and cur["res"]:        # 다른 창에서 보던 시험을 말없이 지우지 않게
+                raise HttpError(409, "보던 시험이 있어요. 이어서 치거나 그만둔 뒤에 새로 시작해 주세요.")
+            songs, _ = _place_songs(db, sn, keys)
+            if len(songs) < PLACE_N:
+                raise HttpError(400, f"시험을 보려면 곡이 {PLACE_N}개 이상 있어야 해요.")
+            run = {"id": secrets.token_hex(6), "season": sn["id"], "keys": keys, "diff": diff, "songs": songs, "res": [], "retry": 1, "live": False, "at": time.time()}
+            db["run"][acct] = run
+            write_json_atomic(PLACE_FILE, db)
+            return {"run": _place_run_public(run)}
+        run = _place_run(db, acct, sn)
+        if not run or run["id"] != data.get("run"):
+            raise HttpError(409, "이 시험은 이미 끝났어요. 배치고사 창을 다시 열어 주세요.")
+        out = {}
+        idx_ok = data.get("idx") in (None, len(run["res"]))     # 늦게 도착한 옛 곡의 신호는 무시
+        if act == "play":                                      # 곡 시작 전 확인 (치다가 나갔던 곡이면 '다시 치기' 한 번을 씀)
+            if len(run["res"]) >= PLACE_N:
+                raise HttpError(409, "네 곡을 모두 쳤어요.")
+            if data.get("fresh"):                              # 영상 오류였는데 그때 알리지 못함
+                run["live"] = False
+            if run.get("live") or data.get("left"):
+                if run["retry"] < 1:
+                    db["run"].pop(acct, None)
+                    write_json_atomic(PLACE_FILE, db)
+                    return {"run": None, "over": True}
+                run["retry"] -= 1
+                out["usedRetry"] = True
+            run["live"] = False
+        elif act == "live":                                    # 첫 노트를 친 순간: 이제부터 나가면 '다시 치기'를 씀
+            if idx_ok and len(run["res"]) < PLACE_N:
+                run["live"] = True
+        elif act == "cancel":                                  # 영상 오류로 끊김: 안 친 것으로
+            if idx_ok:
+                run["live"] = False
+        elif act == "retry":                                   # 방금 친 곡 다시
+            if run["retry"] < 1 or not run["res"]:
+                raise HttpError(409, "다시 칠 수 있는 횟수를 다 썼어요.")
+            run["retry"] -= 1
+            run["res"].pop()
+            run["live"] = False
+        elif act == "quit":
+            db["run"].pop(acct, None)
+            write_json_atomic(PLACE_FILE, db)
+            return {"run": None}
+        elif act == "finish":
+            if len(run["res"]) < PLACE_N:
+                raise HttpError(409, "아직 치지 않은 곡이 있어요.")
+            res = _place_finish(db, acct, pr, sn, run)
+            write_json_atomic(PLACE_FILE, db)
+            _prog_save()
+            return res
+        else:
+            raise HttpError(404, "없는 주소예요.")
+        write_json_atomic(PLACE_FILE, db)
+        out["run"] = _place_run_public(run)
+        return out
+
+
+def _place_avg(res):
+    n = max(1, len(res))
+    return (2 * sum(int(round(r["acc"] * 100)) for r in res) + n) // (2 * n) / 100      # 화면의 plAvg와 같은 계산
+
+
+def _place_finish(db, acct, pr, sn, run):
+    """네 곡 평균으로 티어를 정하고, 이번 시즌 최고면 바꿔 둠. 처음 오른 티어 묶음이면 ♪"""
+    k, diff, sid = str(run["keys"]), run["diff"], run["season"]
+    avg = _place_avg(run["res"])
+    tier, pt = place_tier(diff, avg)
+    p = prog_of(acct, pr)
+    rec = db["rec"].setdefault(sid, {}).setdefault(acct, {})
+    rec["nick"] = p["nick"]
+    rec.setdefault("tries", {})[k] = int((rec.get("tries") or {}).get(k, 0)) + 1
+    old = rec.get(k)
+    out = {"keys": run["keys"], "diff": diff, "avg": avg, "tier": tier, "pt": pt, "res": run["res"], "songs": run["songs"],
+           "old": old and {"tier": old["tier"], "pt": old["pt"]}, "best": False, "coins": 0, "run": None}
+    if tier is not None:
+        by = rec.setdefault("by", {}).setdefault(k, {})
+        if avg > (by.get(diff) or {}).get("acc", -1):
+            by[diff] = {"acc": avg, "tier": tier, "pt": pt}
+        if not old or (tier, pt) > (old["tier"], old["pt"]):
+            rec[k] = {"tier": tier, "pt": pt, "acc": avg, "diff": diff, "at": time.time()}
+            out["best"] = True
+        G = p.setdefault("placeGot", {})
+        for s in sorted(G)[:-3]:
+            G.pop(s, None)
+        got = G.setdefault(sid, [])
+        new = [g for g in range(place_group(tier) + 1) if g not in got]
+        if new:
+            got.extend(new)
+            out["coins"] = sum(PLACE_PRIZE[g] for g in new)
+            p["coins"] = p.get("coins", 0) + out["coins"]
+            p["earned"] = p.get("earned", 0) + out["coins"]
+    db["run"].pop(acct, None)
+    rows = sorted((r[k] for r in db["rec"][sid].values() if isinstance(r.get(k), dict)), key=lambda r: (-r["tier"], -r["pt"], -r["acc"], r["at"]))
+    out["rank"] = rows.index(rec[k]) + 1 if isinstance(rec.get(k), dict) else None
+    out["total"] = len(rows)
+    out["total_coins"] = p.get("coins", 0)
+    return out
+
+
+def place_on_score(acct, sid, diff, keys, data):
+    """곡 하나가 끝나 기록이 올라올 때: 지금 보는 시험의 차례가 맞으면 적어 둠"""
+    q = data.get("place")
+    if not isinstance(q, dict) or data.get("incomplete") or data.get("hl"):
+        return None
+    with FILE_LOCK:
+        db = _place_db()
+        run = _place_run(db, acct, place_season())
+        if not run or run["id"] != q.get("run") or q.get("idx") != len(run["res"]) or len(run["res"]) >= PLACE_N:
+            return {"run": _place_run_public(run), "miss": True}
+        want = run["songs"][len(run["res"])]
+        if want["id"] != sid or run["diff"] != diff or run["keys"] != keys or bool(want["ai"]) != bool(data.get("ai")):
+            return {"run": _place_run_public(run), "miss": True}
+        c = data.get("counts") if isinstance(data.get("counts"), dict) else {}
+        n = {}
+        for x in ("perfect", "great", "good", "miss"):
+            v = c.get(x, 0)
+            n[x] = max(0, min(100000, int(v))) if isinstance(v, (int, float)) and math.isfinite(v) else 0
+        tot = sum(n.values())
+        acc = (n["perfect"] + n["great"] * 0.7 + n["good"] * 0.4) / tot * 100 if tot else 0.0       # 화면의 WEIGHT와 같은 비율
+        run["res"].append({"acc": float("%.2f" % acc), "fc": tot > 0 and n["miss"] == 0, "miss": n["miss"]})
+        run["live"] = False
+        write_json_atomic(PLACE_FILE, db)
+        return {"run": _place_run_public(run)}
+
+
 # ---- 올해 결산: 끝까지 한 판마다 그해 기록을 모음 (판수·시간·노트·콤보·곡·난이도·시간대·날짜·랭크·같이 한 친구)
 def _year():
     return time.strftime("%Y", time.gmtime(time.time() + KST))
@@ -1995,6 +2373,14 @@ def me_summary(acct, pr, data):
                "ret": p.get("ret", 0), "missions": mis, "misAll": p.get("misAll", 0), "notices": p["notices"][-30:],
                "unread": sum(1 for n in p["notices"] if not n.get("read")), "chal": p["chal"], "champ": p.get("champ", 0),
                "chalOut": out_ch, "deco": p.get("deco", {}), "event": ev_public(p), "season": season_public(p)}
+        try:
+            pdb = _place_db()
+            run = _place_run(pdb, acct, place_season())
+            if _place_dead(run):
+                run = None
+            res["place"] = {"me": place_of(acct, pdb), "season": place_season()["name"], "run": len(run["res"]) if run else None}
+        except Exception as e:
+            log("배치고사 요약 실패:", e)
         for ev in EVENTS:                       # 이벤트 칭호 단어 (예전 기록도)
             evp = (p.get("ev") or {}).get(ev["id"])
             if evp:
@@ -2036,7 +2422,7 @@ def growth_public(nick):
         day = _kst_day()
         alive = bool(st.get("last")) and _day_diff(st["last"], day) <= 1
         return {"deco": p.get("deco", {}), "streak": st.get("n", 0) if alive else 0, "bestStreak": st.get("best", 0),
-                "chal": p.get("chal", {"w": 0, "l": 0}), "champ": p.get("champ", 0), "medal": medal_of(a)}
+                "chal": p.get("chal", {"w": 0, "l": 0}), "champ": p.get("champ", 0), "medal": medal_of(a), "place": _place_of_safe(a)}
 
 
 # ============================================================ 채보 생성 작업
@@ -4310,6 +4696,10 @@ async def api(method, path, headers, body):
         return await loop.run_in_executor(None, profile_logout, headers)
     if parts == ["scores"] and method == "POST":
         data = json_body(body)
+        pid = data.get("pid")
+        pid = f"{acct_of(headers)[0] or data.get('name')}:{pid}" if isinstance(pid, str) and 8 <= len(pid) <= 40 else None
+        if pid and pid in SCORE_SEEN:
+            return SCORE_SEEN[pid]
         res = submit_score(data)
         passed, hl, ai = res.pop("_passed", []), res.pop("_hl", False), res.pop("_ai", False)
         sid, diff = str(data.get("songId", "")), data.get("diff")
@@ -4325,7 +4715,21 @@ async def api(method, path, headers, body):
                 res["reward"] = on_play(acct, pr, nick, sid, diff, keys, data)
             except Exception as e:
                 log("성장 기록 실패:", e)
+            if data.get("place"):
+                try:
+                    res["place"] = place_on_score(acct, sid, diff, keys, data)
+                except Exception as e:
+                    log("배치고사 기록 실패:", e)
+        if pid:
+            SCORE_SEEN[pid] = res
+            while len(SCORE_SEEN) > 300:
+                SCORE_SEEN.pop(next(iter(SCORE_SEEN)))
         return res
+    if parts == ["place"] and method == "GET":
+        return await loop.run_in_executor(None, place_public, acct_of(headers)[0])
+    if len(parts) == 2 and parts[0] == "place" and method == "POST":
+        acct, pr = acct_need(headers)
+        return await loop.run_in_executor(None, place_action, acct, pr, parts[1], json_body(body))
     if parts == ["me"] and method == "POST":
         acct, pr = acct_need(headers)
         return me_summary(acct, pr, json_body(body) if body else {})

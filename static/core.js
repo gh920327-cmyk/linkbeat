@@ -757,6 +757,7 @@ function showScreen(name) {
   currentScreen = name;
   document.body.dataset.screen = name;     // 화면별 CSS (일시정지 창은 게임 화면에서만)
   if (typeof onScreenChange === 'function') { try { onScreenChange(name); } catch { /* 무시 */ } }
+  if (name !== 'lobby' && $('#pickMenu')) $('#pickMenu').classList.add('hidden');     // 뽑기 창을 연 채 곡을 시작하면 닫음
   if (name !== 'game' && typeof mobPlayEnd === 'function') mobPlayEnd();   // 휴대폰: 플레이가 끝나면 화면 꺼짐 방지 풀기
   $$('.screen').forEach((s) => s.classList.toggle('active', s.id === 'screen-' + name));
   const slot = { game: '#slotGame', editor: '#slotEditor' }[name];

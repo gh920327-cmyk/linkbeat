@@ -1968,7 +1968,8 @@ function ytLagLearn(sec) {
 
 /* ============================================================ Game */
 class Game {
-  constructor({ song, diff, keys = 4, multi = false, gameNo = 0, notes = null, onExit, mods = true, practice = null }) {
+  constructor({ song, diff, keys = 4, multi = false, gameNo = 0, notes = null, onExit, mods = true, practice = null, place = null }) {
+    this.place = place;           // 배치고사: { run, idx } — 레인 랜덤은 끔 (모두 같은 조건)
     this.song = song;
     this.diff = diff;
     this.nl = keys === 6 ? 6 : 4;
@@ -1981,7 +1982,7 @@ class Game {
     let map = [...Array(this.nl).keys()];
     this.modNames = [];
     if (mods && settings.mirror) { map = map.reverse(); this.modNames.push('MIRROR'); }
-    if (mods && settings.random) {
+    if (mods && settings.random && !place) {
       for (let i = map.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [map[i], map[j]] = [map[j], map[i]]; }
       this.modNames.push('RANDOM');
     }
@@ -2918,6 +2919,7 @@ class Game {
     }
     this.pressed.fill(false);
     this.touchMap.clear();
+    if (this.place) { placePauseMenu(this); return; }
     overlay('일시정지', '', [
       ['계속하기', () => this.resume(), 'primary'],
       ['처음부터', () => { hideOverlay(); this.destroy(); startSolo(this.song.id, this.diff, this.nl, this.customNotes, this.practice); }],
@@ -3044,6 +3046,7 @@ class Game {
   abort(msg) {
     if (this.phase === 'aborted' || this.phase === 'ended') return;   // 두 번 불려도 한 번만
     this.phase = 'aborted';
+    this.abortMsg = msg || '오류';
     this.stopSpec();
     if (this.practice) yt.rate(1);
     cancelAnimationFrame(this.raf);
