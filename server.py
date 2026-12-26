@@ -1642,7 +1642,8 @@ def _place_db():
 
 
 def _place_pool(keys):
-    """시험에 쓸 만한 곡: 네 난이도 채보가 다 있고, 별점이 난이도 순서대로 오르고, 그 난이도의 보통 별점에서 크게 벗어나지 않는 곡"""
+    """시험에 쓸 만한 곡: 네 난이도 채보가 다 있고, 별점이 난이도 순서대로 오르고, 그 난이도의 보통 별점에서 크게 벗어나지 않는 곡.
+    4키는 AI 채보(자동 검사에서 추천한 것)가 있는 곡만 — 새 AI(Mapperatorinator)를 먼저 (6키는 AI 채보가 없어서 기존 채보)"""
     import statistics
     rows = []
     for s in list_songs():
@@ -1652,10 +1653,14 @@ def _place_pool(keys):
         st = a["stars"] if use_ai else (s.get("stars") or {}).get(str(keys)) or {}
         if not all(cnt.get(d) for d in DIFF_LIST):
             continue
-        rows.append({"id": s["id"], "ai": use_ai, "artist": (s.get("artist") or s.get("channel") or "").strip().lower(), "dur": float(s.get("duration") or 0),
+        rows.append({"id": s["id"], "ai": use_ai, "new": use_ai and str(a.get("by", "")).lower().startswith("mapperatorinator"), "artist": (s.get("artist") or s.get("channel") or "").strip().lower(), "dur": float(s.get("duration") or 0),
                      "n": min(cnt.get(d, 0) for d in DIFF_LIST), "st": [float(st.get(d) or 0) for d in DIFF_LIST]})
     if not rows:
         return []
+    for only in ([r for r in rows if r["new"]], [r for r in rows if r["ai"]]):       # AI 채보 곡이 네 곡도 안 되면 전체에서
+        if len(only) >= PLACE_N:
+            rows = only
+            break
     med = [statistics.median(r["st"][i] for r in rows) for i in range(4)]
 
     def ok(r, lv):
@@ -1687,12 +1692,11 @@ def _place_choose(keys, season, avoid=(), keep=None):
             continue
         a, b = len(pool) * i // PLACE_N, len(pool) * (i + 1) // PLACE_N
         part = [r for r in pool[a:b] if r["id"] not in used]
-        for f in (lambda r: r["id"] not in avoid and r["artist"] not in artists, lambda r: r["id"] not in avoid, lambda r: True):
-            c = [r for r in part if f(r)]
-            if c:
-                break
-        else:
-            c = [r for r in pool if r["id"] not in used]
+        mid = pool[(a + b) // 2]["st"][2]
+        rest = [r for r in pool if r["id"] not in used]
+        c = ([r for r in part if r["id"] not in avoid and r["artist"] not in artists] or [r for r in part if r["id"] not in avoid]
+             or sorted((r for r in rest if r["id"] not in avoid), key=lambda r: (abs(r["st"][2] - mid), r["id"]))[:2]      # 묶음에 지난 시즌 곡뿐이면 별점이 가까운 다른 곡
+             or part or rest)
         r = rng.choice(c)
         out[i] = {"id": r["id"], "ai": r["ai"]}
         used.add(r["id"])
@@ -1715,6 +1719,10 @@ def _place_songs(db, sn, keys):
     k = str(keys)
     cur = S.get(k) or []
     alive = {i: r for i, r in enumerate(cur[:PLACE_N]) if _place_ok(r, keys)}
+    if keys == 4 and any(not r["ai"] for r in alive.values()):       # 예전에 기존 채보로 뽑힌 자리는 AI 채보 곡으로 바꿈
+        pool = _place_pool(4)
+        if pool and all(r["ai"] for r in pool):
+            alive = {i: r for i, r in alive.items() if r["ai"]}
     if len(alive) == PLACE_N:
         return cur, False
     prev = {r["id"] for r in (db["seasons"].get(_place_prev_id(sn["id"])) or {}).get(k) or []}

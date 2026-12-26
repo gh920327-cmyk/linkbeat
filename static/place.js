@@ -120,11 +120,11 @@ function placeExamHtml(I, K, run) {
       + `<span class="pc-r">${tierSvg(a)}<i>~</i>${tierSvg(b)}</span><small>${esc(plName(a))} ~ ${esc(plName(b))}</small>`
       + `<small class="pc-b">${best ? `내 최고 ${best.acc.toFixed(2)}% · ${esc(plName(best.tier))}` : '&nbsp;'}</small></button>`;
   }).join('');
-  const list = (run ? run.songs.map((r) => K.songs.find((s) => s.id === r.id) || { id: r.id, title: (songById(r.id) || {}).title || '지워진 곡', artist: artistOf(songById(r.id)), stars: {}, duration: (songById(r.id) || {}).duration || 0 }) : K.songs);
+  const list = (run ? run.songs.map((r) => K.songs.find((s) => s.id === r.id) || { id: r.id, title: (songById(r.id) || {}).title || '지워진 곡', artist: artistOf(songById(r.id)), ai: r.ai, stars: {}, duration: (songById(r.id) || {}).duration || 0 }) : K.songs);
   const songsH = list.map((s, i) => {
     const r = run && run.res[i], now = run && i === run.res.length;
     return `<li class="${r ? 'done' : ''}${now ? ' now' : ''}"><span class="ps-i">${r ? '✓' : i + 1}</span><img src="https://i.ytimg.com/vi/${esc(s.id)}/default.jpg" alt="" loading="lazy">`
-      + `<span class="ps-t"><b>${esc(s.title)}</b><small>${esc(s.artist || '')}${s.duration ? ` · ${fmtTime(s.duration)}` : ''}</small></span>${s.stars[diff] ? starHtml(s.stars[diff]) : ''}`
+      + `<span class="ps-t"><b>${esc(s.title)}</b><small>${esc(s.artist || '')}${s.duration ? ` · ${fmtTime(s.duration)}` : ''}</small></span><span class="ps-s">${s.ai ? '<span class="tag ai-tag">AI 채보</span>' : ''}${s.stars[diff] ? starHtml(s.stars[diff]) : ''}</span>`
       + `<span class="ps-r">${r ? `${r.acc.toFixed(2)}%${r.fc ? ' <em>FC</em>' : ''}` : now ? (run.live ? '치다가 나감' : '다음 차례') : ''}</span></li>`;
   }).join('');
   let act;
